@@ -25,7 +25,7 @@ export async function initDb() {
   `;
 
   await sql`
-    UPDATE guest_groups SET invited_by = 'Abed' WHERE invited_by IS NULL
+    UPDATE guest_groups SET invited_by = 'Kevin' WHERE invited_by IS NULL
   `;
 
   await sql`
@@ -49,6 +49,25 @@ export async function initDb() {
         ALTER TABLE guests ADD COLUMN group_id INTEGER REFERENCES guest_groups(id) ON DELETE SET NULL;
       END IF;
     END $$;
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS inviter_limits (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) UNIQUE NOT NULL,
+      max_pax INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+
+  await sql`
+    INSERT INTO inviter_limits (name, max_pax) VALUES
+      ('Papa Kevin', 0),
+      ('Mama Kevin', 0),
+      ('Papa Maria', 0),
+      ('Mama Maria', 0),
+      ('Maria', 0),
+      ('Kevin', 0)
+    ON CONFLICT (name) DO NOTHING
   `;
 }
 
@@ -159,4 +178,44 @@ export async function addGuestsToGroup(groupId: number, guestIds: number[]): Pro
 
 export async function removeGuestsFromGroup(guestIds: number[]): Promise<void> {
   await sql`UPDATE guests SET group_id = NULL WHERE id = ANY(${guestIds})`;
+}
+
+export interface InviterLimit {
+  id: number;
+  name: string;
+  max_pax: number;
+}
+
+export async function getGuestById(id: number): Promise<Guest | null> {
+  const rows = await sql`SELECT * FROM guests WHERE id = ${id}`;
+  return rows.length > 0 ? (rows[0] as Guest) : null;
+}
+
+export async function getInviterLimits(): Promise<InviterLimit[]> {
+  const rows = await sql`SELECT * FROM inviter_limits ORDER BY id`;
+  return rows as InviterLimit[];
+}
+
+export async function getInviterLimit(name: string): Promise<InviterLimit | null> {
+  const rows = await sql`SELECT * FROM inviter_limits WHERE name = ${name}`;
+  return rows.length > 0 ? (rows[0] as InviterLimit) : null;
+}
+
+export async function updateInviterLimit(name: string, maxPax: number): Promise<InviterLimit> {
+  const rows = await sql`
+    UPDATE inviter_limits
+    SET max_pax = ${maxPax}
+    WHERE name = ${name}
+    RETURNING *
+  `;
+  return rows[0] as InviterLimit;
+}
+
+export async function getTotalPaxByInviter(inviterName: string): Promise<number> {
+  const rows = await sql`
+    SELECT COALESCE(SUM(pax), 0) as total_pax
+    FROM guests
+    WHERE invited_by = ${inviterName}
+  `;
+  return Number(rows[0].total_pax);
 }

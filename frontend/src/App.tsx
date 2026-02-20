@@ -7,7 +7,7 @@ interface Guest {
   invitedBy: string;
 }
 
-const INVITED_BY_OPTIONS = ['Abed', 'Fanny', 'Papa', 'Mama', 'Mama Fanny'];
+const INVITED_BY_OPTIONS = ['Kevin', 'Maria', 'Papa Kevin', 'Mama Kevin', 'Papa Maria', 'Mama Maria'];
 
 const API_URL = '/api/guests';
 

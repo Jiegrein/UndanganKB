@@ -18,7 +18,13 @@ interface Group {
   total_pax: number;
 }
 
-const INVITED_BY_OPTIONS = ['Papa', 'Mama', 'Fanny', 'Abed', 'Mama Fanny'];
+interface InviterLimit {
+  id: number;
+  name: string;
+  max_pax: number;
+}
+
+const INVITED_BY_OPTIONS = ['Papa Kevin', 'Mama Kevin', 'Papa Maria', 'Mama Maria', 'Maria', 'Kevin'];
 
 export default function Home() {
   const [guests, setGuests] = useState<Guest[]>([]);
@@ -41,33 +47,88 @@ export default function Home() {
   const [collapsedInvitedBy, setCollapsedInvitedBy] = useState<Set<string>>(new Set());
   const [showAddToGroupModal, setShowAddToGroupModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [inviterLimits, setInviterLimits] = useState<InviterLimit[]>([]);
+  const [editingLimitInviter, setEditingLimitInviter] = useState<string | null>(null);
+  const [editLimitValue, setEditLimitValue] = useState<number | ''>('');
 
   useEffect(() => {
     fetchData();
   }, []);
 
   const fetchData = async () => {
-    const [guestsRes, groupsRes] = await Promise.all([
+    const [guestsRes, groupsRes, limitsRes] = await Promise.all([
       fetch('/api/guests'),
-      fetch('/api/groups')
+      fetch('/api/groups'),
+      fetch('/api/inviter-limits')
     ]);
-    const [guestsData, groupsData] = await Promise.all([
+    const [guestsData, groupsData, limitsData] = await Promise.all([
       guestsRes.json(),
-      groupsRes.json()
+      groupsRes.json(),
+      limitsRes.json()
     ]);
     setGuests(guestsData);
     setGroups(groupsData);
+    setInviterLimits(limitsData);
     setCollapsedGroups(new Set(groupsData.map((g: Group) => g.id)));
+  };
+
+  const getInviterPaxInfo = (inviterName: string) => {
+    const currentPax = guests
+      .filter(g => g.invited_by === inviterName)
+      .reduce((sum, g) => sum + g.pax, 0);
+    const limitObj = inviterLimits.find(l => l.name === inviterName);
+    const maxPax = limitObj?.max_pax ?? 0;
+    return { currentPax, maxPax, hasLimit: maxPax > 0 };
+  };
+
+  const canAddPax = (inviterName: string, additionalPax: number, excludeGuestId?: number) => {
+    const { currentPax, maxPax, hasLimit } = getInviterPaxInfo(inviterName);
+    if (!hasLimit) return true;
+    const currentGuest = excludeGuestId ? guests.find(g => g.id === excludeGuestId) : null;
+    const subtract = currentGuest && currentGuest.invited_by === inviterName ? currentGuest.pax : 0;
+    return (currentPax - subtract + additionalPax) <= maxPax;
+  };
+
+  const startEditLimit = (inviter: string) => {
+    const limitObj = inviterLimits.find(l => l.name === inviter);
+    setEditingLimitInviter(inviter);
+    setEditLimitValue(limitObj?.max_pax ?? 0);
+  };
+
+  const saveInviterLimit = async (inviter: string) => {
+    const maxPax = editLimitValue === '' ? 0 : editLimitValue;
+    const res = await fetch('/api/inviter-limits', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: inviter, maxPax })
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      setInviterLimits(inviterLimits.map(l => l.name === inviter ? updated : l));
+    }
+    setEditingLimitInviter(null);
   };
 
   const addGuest = async () => {
     if (!name.trim()) return;
     const finalPax = pax === '' || pax < 1 ? 1 : pax;
+
+    if (!canAddPax(invitedBy, finalPax)) {
+      const { currentPax, maxPax } = getInviterPaxInfo(invitedBy);
+      alert(`Melebihi batas pax untuk ${invitedBy}. Saat ini: ${currentPax}/${maxPax}`);
+      return;
+    }
+
     const res = await fetch('/api/guests', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: name.trim(), pax: finalPax, invitedBy })
     });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Gagal menambah tamu');
+      return;
+    }
     const newGuest = await res.json();
     setGuests([...guests, newGuest]);
     setName('');
@@ -93,11 +154,23 @@ export default function Home() {
   const saveEdit = async () => {
     if (!editingId || !editName.trim()) return;
     const finalPax = editPax === '' || editPax < 1 ? 1 : editPax;
-    await fetch(`/api/guests/${editingId}`, {
+
+    if (!canAddPax(editInvitedBy, finalPax, editingId)) {
+      const { currentPax, maxPax } = getInviterPaxInfo(editInvitedBy);
+      alert(`Melebihi batas pax untuk ${editInvitedBy}. Saat ini: ${currentPax}/${maxPax}`);
+      return;
+    }
+
+    const res = await fetch(`/api/guests/${editingId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: editName.trim(), pax: finalPax, invitedBy: editInvitedBy })
     });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Gagal mengubah tamu');
+      return;
+    }
     setGuests(guests.map(g =>
       g.id === editingId ? { ...g, name: editName.trim(), pax: finalPax, invited_by: editInvitedBy } : g
     ));
@@ -454,6 +527,13 @@ export default function Home() {
       inviterGroups.reduce((sum, g) => sum + g.members.reduce((s, m) => s + m.pax, 0), 0) +
       inviterUngroupedGuests.reduce((sum, g) => sum + g.pax, 0);
 
+    const fullInviterPax = guests
+      .filter(g => g.invited_by === inviter)
+      .reduce((sum, g) => sum + g.pax, 0);
+    const limitObj = inviterLimits.find(l => l.name === inviter);
+    const hasLimit = limitObj && limitObj.max_pax > 0;
+    const isOverLimit = hasLimit && fullInviterPax > limitObj.max_pax;
+
     if (inviterGroups.length === 0 && inviterUngroupedGuests.length === 0) {
       return null;
     }
@@ -472,9 +552,37 @@ export default function Home() {
             </span>
             <span className="text-lg font-semibold text-white">{inviter}</span>
           </div>
-          <span className="px-3 py-1 bg-emerald-900/50 text-emerald-300 rounded-full text-sm font-medium">
-            {totalInviterPax} pax
-          </span>
+          <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+            <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+              isOverLimit ? 'bg-red-900/50 text-red-300' : 'bg-emerald-900/50 text-emerald-300'
+            }`}>
+              {fullInviterPax}{hasLimit ? `/${limitObj.max_pax}` : ''} pax
+            </span>
+            {editingLimitInviter === inviter ? (
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  value={editLimitValue}
+                  onChange={e => setEditLimitValue(e.target.value === '' ? '' : Number(e.target.value))}
+                  className="w-16 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  min="0"
+                  placeholder="0"
+                  onKeyDown={e => e.key === 'Enter' && saveInviterLimit(inviter)}
+                  autoFocus
+                />
+                <button onClick={() => saveInviterLimit(inviter)} className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-sm transition-colors">OK</button>
+                <button onClick={() => setEditingLimitInviter(null)} className="px-2 py-1 bg-gray-600 hover:bg-gray-500 text-white rounded text-sm transition-colors">X</button>
+              </div>
+            ) : (
+              <button
+                onClick={() => startEditLimit(inviter)}
+                className="px-2 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-xs transition-colors"
+                title="Edit batas pax"
+              >
+                Batas
+              </button>
+            )}
+          </div>
         </div>
 
         {!isCollapsed && (
