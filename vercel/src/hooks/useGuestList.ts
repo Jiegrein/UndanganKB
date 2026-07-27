@@ -53,7 +53,8 @@ export function useGuestList() {
         ...json({ name, pax, invitedBy, groupId }),
       });
       const guest: Guest = await res.json();
-      setGuests(prev => [...prev, guest]);
+      // Prepend to match the newest-first order the API returns.
+      setGuests(prev => [guest, ...prev]);
       return guest;
     },
     []

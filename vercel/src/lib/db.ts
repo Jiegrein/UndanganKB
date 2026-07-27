@@ -56,7 +56,8 @@ export async function initDb() {
 }
 
 export async function getGuests() {
-  const rows = await sql`SELECT * FROM guests ORDER BY id`;
+  // Newest first, so a guest just added is at the top of their section.
+  const rows = await sql`SELECT * FROM guests ORDER BY id DESC`;
   return rows;
 }
 
@@ -85,7 +86,7 @@ export async function deleteGuest(id: number) {
 
 export async function getGroups(): Promise<GroupWithMembers[]> {
   const groups = await sql`SELECT * FROM guest_groups ORDER BY id`;
-  const guests = await sql`SELECT * FROM guests WHERE group_id IS NOT NULL ORDER BY id`;
+  const guests = await sql`SELECT * FROM guests WHERE group_id IS NOT NULL ORDER BY id DESC`;
 
   return groups.map(group => {
     const members = guests.filter(g => g.group_id === group.id);
@@ -110,7 +111,7 @@ export async function createGroup(name: string, invitedBy: string | null, guestI
   }
 
   const members = guestIds && guestIds.length > 0
-    ? await sql`SELECT * FROM guests WHERE group_id = ${group.id} ORDER BY id`
+    ? await sql`SELECT * FROM guests WHERE group_id = ${group.id} ORDER BY id DESC`
     : [];
 
   return {
@@ -136,7 +137,7 @@ export async function deleteGroup(id: number): Promise<void> {
 
 export async function addGuestsToGroup(groupId: number, guestIds: number[]): Promise<Guest[]> {
   await sql`UPDATE guests SET group_id = ${groupId} WHERE id = ANY(${guestIds})`;
-  const rows = await sql`SELECT * FROM guests WHERE group_id = ${groupId} ORDER BY id`;
+  const rows = await sql`SELECT * FROM guests WHERE group_id = ${groupId} ORDER BY id DESC`;
   return rows as Guest[];
 }
 
