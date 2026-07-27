@@ -1,4 +1,7 @@
 import { neon } from '@neondatabase/serverless';
+import type { Group, GroupWithMembers, Guest } from './types';
+
+export type { Group, GroupWithMembers, Guest } from './types';
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -57,10 +60,10 @@ export async function getGuests() {
   return rows;
 }
 
-export async function addGuest(name: string, pax: number, invitedBy: string) {
+export async function addGuest(name: string, pax: number, invitedBy: string, groupId?: number | null) {
   const rows = await sql`
-    INSERT INTO guests (name, pax, invited_by)
-    VALUES (${name}, ${pax}, ${invitedBy})
+    INSERT INTO guests (name, pax, invited_by, group_id)
+    VALUES (${name}, ${pax}, ${invitedBy}, ${groupId ?? null})
     RETURNING *
   `;
   return rows[0];
@@ -78,26 +81,6 @@ export async function updateGuest(id: number, name: string, pax: number, invited
 
 export async function deleteGuest(id: number) {
   await sql`DELETE FROM guests WHERE id = ${id}`;
-}
-
-export interface Group {
-  id: number;
-  name: string;
-  invited_by: string | null;
-  created_at: string;
-}
-
-export interface GroupWithMembers extends Group {
-  members: Guest[];
-  total_pax: number;
-}
-
-export interface Guest {
-  id: number;
-  name: string;
-  pax: number;
-  invited_by: string;
-  group_id: number | null;
 }
 
 export async function getGroups(): Promise<GroupWithMembers[]> {

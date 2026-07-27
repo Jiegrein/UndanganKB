@@ -8,7 +8,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const { name, pax, invitedBy } = await request.json();
-  const guest = await addGuest(name, pax, invitedBy);
+  const { name, pax, invitedBy, groupId } = await request.json();
+  const guest = await addGuest(name, pax, invitedBy, groupId ?? null);
   return NextResponse.json(guest);
 }
