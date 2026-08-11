@@ -1,8 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { GroupWithMembers, Guest } from '@/lib/types';
+import type { GroupWithMembers, Guest, TableWithMembers } from '@/lib/types';
 import { buildInviterTree, ungroupedGuests } from '@/lib/guestTree';
+import { filterTables, nextTableName, seatingProgress, unseatedGuests } from '@/lib/seating';
 import { useCollapse } from '@/hooks/useCollapse';
 import { useGuestList } from '@/hooks/useGuestList';
 import { AddGuestSheet } from '@/components/AddGuestSheet';
@@ -12,14 +13,19 @@ import { Fab } from '@/components/Fab';
 import { GroupActionSheet } from '@/components/GroupActionSheet';
 import { GuestActionSheet } from '@/components/GuestActionSheet';
 import { InviterSection } from '@/components/InviterSection';
+import { SeatGuestsSheet } from '@/components/SeatGuestsSheet';
 import { SelectionBar } from '@/components/SelectionBar';
-import { StickyHeader } from '@/components/StickyHeader';
+import { StickyHeader, type Tab } from '@/components/StickyHeader';
+import { TableActionSheet } from '@/components/TableActionSheet';
+import { TablesView } from '@/components/TablesView';
 
 export default function Home() {
   const list = useGuestList();
   const groupCollapse = useCollapse<number>(true); // groups start collapsed
   const inviterCollapse = useCollapse<string>(false); // inviter sections start open
+  const tableCollapse = useCollapse<number>(false); // tables start open
 
+  const [tab, setTab] = useState<Tab>('guests');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -29,6 +35,8 @@ export default function Home() {
   const [assignGroupOpen, setAssignGroupOpen] = useState(false);
   const [actionGuest, setActionGuest] = useState<Guest | null>(null);
   const [actionGroup, setActionGroup] = useState<GroupWithMembers | null>(null);
+  const [actionTable, setActionTable] = useState<TableWithMembers | null>(null);
+  const [seatingTable, setSeatingTable] = useState<TableWithMembers | null>(null);
 
   const isSearching = searchQuery.trim().length > 0;
 
@@ -36,6 +44,26 @@ export default function Home() {
     () => buildInviterTree(list.guests, list.groups, searchQuery),
     [list.guests, list.groups, searchQuery]
   );
+
+  const visibleTables = useMemo(
+    () => filterTables(list.tables, searchQuery),
+    [list.tables, searchQuery]
+  );
+
+  const progress = useMemo(() => seatingProgress(list.guests), [list.guests]);
+
+  const unseated = useMemo(() => {
+    const pool = unseatedGuests(list.guests);
+    if (!isSearching) return pool;
+    const needle = searchQuery.toLowerCase().trim();
+    return pool.filter(g => g.name.toLowerCase().includes(needle));
+  }, [list.guests, isSearching, searchQuery]);
+
+  /** Group names for the "who invited this, from which group" line on seated rows. */
+  const groupNameOf = useMemo(() => {
+    const byId = new Map(list.groups.map(g => [g.id, g.name]));
+    return (guest: Guest) => (guest.group_id === null ? undefined : byId.get(guest.group_id));
+  }, [list.groups]);
 
   const selectableCount = ungroupedGuests(list.guests).length;
 
@@ -65,18 +93,35 @@ export default function Home() {
       return next;
     });
 
-  // The action sheets hold a snapshot, so re-read from live state on open.
+  const addTable = async () => {
+    const table = await list.createTable(nextTableName(list.tables));
+    return table;
+  };
+
+  // The sheets hold a snapshot, so re-read from live state while they are open.
   const liveActionGroup = actionGroup
     ? list.groups.find(g => g.id === actionGroup.id) ?? null
     : null;
   const liveActionGuest = actionGuest
     ? list.guests.find(g => g.id === actionGuest.id) ?? null
     : null;
+  const liveActionTable = actionTable
+    ? list.tables.find(t => t.id === actionTable.id) ?? null
+    : null;
+  const liveSeatingTable = seatingTable
+    ? list.tables.find(t => t.id === seatingTable.id) ?? null
+    : null;
+
+  const showFab = !selectionMode && !list.isLoading;
 
   return (
     <div className="mx-auto max-w-xl px-3 pb-28">
       <StickyHeader
+        tab={tab}
+        onTabChange={setTab}
         totalPax={list.totalPax}
+        seatedPax={progress.seatedPax}
+        unseatedPax={progress.unseatedPax}
         guestCount={list.guests.length}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -93,24 +138,40 @@ export default function Home() {
           <br />
           Ketuk + untuk menambah.
         </div>
-      ) : sections.length === 0 ? (
-        <p className="py-16 text-center text-gray-500">Tidak ada tamu bernama “{searchQuery}”.</p>
+      ) : tab === 'guests' ? (
+        sections.length === 0 ? (
+          <p className="py-16 text-center text-gray-500">Tidak ada tamu bernama “{searchQuery}”.</p>
+        ) : (
+          sections.map(section => (
+            <InviterSection
+              key={section.inviter}
+              section={section}
+              collapsed={inviterCollapse.isCollapsed(section.inviter, isSearching)}
+              onToggle={inviterCollapse.toggle}
+              isGroupCollapsed={id => groupCollapse.isCollapsed(id, isSearching)}
+              onToggleGroup={groupCollapse.toggle}
+              onOpenGroupActions={setActionGroup}
+              onOpenGuestActions={setActionGuest}
+              selectionMode={selectionMode}
+              selectedIds={selectedIds}
+              onSelect={toggleSelected}
+            />
+          ))
+        )
       ) : (
-        sections.map(section => (
-          <InviterSection
-            key={section.inviter}
-            section={section}
-            collapsed={inviterCollapse.isCollapsed(section.inviter, isSearching)}
-            onToggle={inviterCollapse.toggle}
-            isGroupCollapsed={id => groupCollapse.isCollapsed(id, isSearching)}
-            onToggleGroup={groupCollapse.toggle}
-            onOpenGroupActions={setActionGroup}
-            onOpenGuestActions={setActionGuest}
-            selectionMode={selectionMode}
-            selectedIds={selectedIds}
-            onSelect={toggleSelected}
-          />
-        ))
+        <TablesView
+          tables={visibleTables}
+          unseated={unseated}
+          unseatedPax={progress.unseatedPax}
+          searchQuery={searchQuery}
+          isCollapsed={id => tableCollapse.isCollapsed(id, isSearching)}
+          onToggle={tableCollapse.toggle}
+          onOpenTableActions={setActionTable}
+          onSeatGuests={setSeatingTable}
+          onOpenGuestActions={setActionGuest}
+          groupName={groupNameOf}
+          onCreateTable={addTable}
+        />
       )}
 
       {selectionMode && selectedIds.size > 0 ? (
@@ -121,7 +182,12 @@ export default function Home() {
           onAddToGroup={() => setAssignGroupOpen(true)}
         />
       ) : (
-        !selectionMode && <Fab onClick={() => setAddOpen(true)} />
+        showFab && (
+          <Fab
+            label={tab === 'guests' ? 'Tambah tamu' : 'Tambah meja'}
+            onClick={() => (tab === 'guests' ? setAddOpen(true) : addTable())}
+          />
+        )
       )}
 
       <AddGuestSheet
@@ -134,11 +200,14 @@ export default function Home() {
       <GuestActionSheet
         guest={liveActionGuest}
         groups={list.groups}
+        tables={list.tables}
         onClose={() => setActionGuest(null)}
         onUpdate={list.updateGuest}
         onDelete={list.deleteGuest}
         onAddToGroup={list.addToGroup}
         onRemoveFromGroup={list.removeFromGroup}
+        onSeat={list.seatGuests}
+        onUnseat={list.unseatGuests}
       />
 
       <GroupActionSheet
@@ -146,6 +215,23 @@ export default function Home() {
         onClose={() => setActionGroup(null)}
         onRename={list.renameGroup}
         onDelete={list.deleteGroup}
+      />
+
+      <TableActionSheet
+        table={liveActionTable}
+        onClose={() => setActionTable(null)}
+        onRename={list.renameTable}
+        onClear={list.clearTable}
+        onDelete={list.deleteTable}
+      />
+
+      <SeatGuestsSheet
+        table={liveSeatingTable}
+        guests={list.guests}
+        groups={list.groups}
+        onClose={() => setSeatingTable(null)}
+        onSeat={list.seatGuests}
+        groupName={groupNameOf}
       />
 
       <CreateGroupSheet

@@ -1,35 +1,42 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { GroupWithMembers, Guest } from '@/lib/types';
+import type { GroupWithMembers, Guest, SeatResult, TableWithMembers } from '@/lib/types';
 import { INVITED_BY_OPTIONS } from '@/lib/guestTree';
 import { useRetained } from '@/hooks/useRetained';
 import { BottomSheet } from './BottomSheet';
 import { GroupPicker } from './GroupPicker';
+import { TablePicker } from './TablePicker';
 import { MoveIcon, PencilIcon, TrashIcon } from './icons';
 import { ChipGroup, ConfirmAction, ErrorText, SheetAction, SheetButton, TextField } from './ui';
 
 interface GuestActionSheetProps {
   guest: Guest | null;
   groups: GroupWithMembers[];
+  tables: TableWithMembers[];
   onClose: () => void;
   onUpdate: (id: number, name: string, pax: number, invitedBy: string) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
   onAddToGroup: (groupId: number, guestIds: number[]) => Promise<string | null>;
   onRemoveFromGroup: (guestId: number) => Promise<void>;
+  onSeat: (tableId: number, guestIds: number[]) => Promise<SeatResult>;
+  onUnseat: (guestIds: number[]) => Promise<void>;
 }
 
-type View = 'menu' | 'edit' | 'move';
+type View = 'menu' | 'edit' | 'move' | 'table';
 
 /** Everything you can do to a guest, reachable by tapping their row. */
 export function GuestActionSheet({
   guest,
   groups,
+  tables,
   onClose,
   onUpdate,
   onDelete,
   onAddToGroup,
   onRemoveFromGroup,
+  onSeat,
+  onUnseat,
 }: GuestActionSheetProps) {
   const shown = useRetained(guest);
   const [view, setView] = useState<View>('menu');
@@ -50,8 +57,27 @@ export function GuestActionSheet({
   if (!shown) return null;
 
   const currentGroup = groups.find(g => g.id === shown.group_id);
+  const currentTable = tables.find(t => t.id === shown.table_id);
   const eligibleGroups = groups.filter(g => g.invited_by === shown.invited_by);
   const inviterChanged = invitedBy !== shown.invited_by;
+
+  const moveToTable = async (tableId: number | null) => {
+    setError('');
+    if (tableId === null) {
+      if (shown.table_id !== null) await onUnseat([shown.id]);
+      onClose();
+      return;
+    }
+    const result = await onSeat(tableId, [shown.id]);
+    if (!result.ok) {
+      setError(
+        `Tidak cukup kursi. Meja terisi ${result.occupied}/${result.capacity}, ` +
+          `tamu ini perlu ${shown.pax} kursi.`
+      );
+      return;
+    }
+    onClose();
+  };
 
   const save = async () => {
     if (!name.trim()) {
@@ -86,7 +112,9 @@ export function GuestActionSheet({
       open={guest !== null}
       onClose={onClose}
       title={shown.name}
-      subtitle={`${shown.pax} pax · ${shown.invited_by}${currentGroup ? ` · ${currentGroup.name}` : ''}`}
+      subtitle={`${shown.pax} pax · ${shown.invited_by}${currentGroup ? ` · ${currentGroup.name}` : ''}${
+        currentTable ? ` · ${currentTable.name}` : ''
+      }`}
     >
       {view === 'menu' && (
         <div className="space-y-0.5 pb-2">
@@ -101,6 +129,16 @@ export function GuestActionSheet({
             label={currentGroup ? 'Pindah grup' : 'Masukkan ke grup'}
             hint={currentGroup ? `Sekarang di ${currentGroup.name}` : 'Belum punya grup'}
             onClick={() => setView('move')}
+          />
+          <SheetAction
+            icon={<MoveIcon className="h-5 w-5" />}
+            label={currentTable ? 'Pindah meja' : 'Dudukkan di meja'}
+            hint={
+              currentTable
+                ? `Sekarang di ${currentTable.name} · butuh ${shown.pax} kursi`
+                : `Belum punya meja · butuh ${shown.pax} kursi`
+            }
+            onClick={() => setView('table')}
           />
           <ConfirmAction
             icon={<TrashIcon className="h-5 w-5" />}
@@ -178,6 +216,22 @@ export function GuestActionSheet({
             onChange={move}
             label={`Grup milik ${shown.invited_by}`}
             emptyHint={`${shown.invited_by} belum punya grup. Buat grup lewat mode Pilih.`}
+          />
+          <ErrorText>{error}</ErrorText>
+          <SheetButton variant="neutral" className="w-full" onClick={() => setView('menu')}>
+            Batal
+          </SheetButton>
+        </div>
+      )}
+
+      {view === 'table' && (
+        <div className="space-y-4 pb-2">
+          <TablePicker
+            tables={tables}
+            value={shown.table_id}
+            needed={shown.pax}
+            onChange={moveToTable}
+            label={`Meja untuk ${shown.pax} pax`}
           />
           <ErrorText>{error}</ErrorText>
           <SheetButton variant="neutral" className="w-full" onClick={() => setView('menu')}>

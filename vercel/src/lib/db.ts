@@ -1,9 +1,32 @@
-import { neon } from '@neondatabase/serverless';
-import type { Group, GroupWithMembers, Guest } from './types';
+import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import type { Group, GroupWithMembers, Guest, SeatResult, TableRow } from './types';
 
-export type { Group, GroupWithMembers, Guest } from './types';
+export type {
+  Group,
+  GroupWithMembers,
+  Guest,
+  SeatResult,
+  TableRow,
+  TableWithMembers,
+} from './types';
 
-const sql = neon(process.env.DATABASE_URL!);
+let connection: NeonQueryFunction<false, false> | null = null;
+
+/**
+ * Connects on first query instead of at import time, so `next build` does not
+ * need the database secret — only serving a request does.
+ */
+function db(): NeonQueryFunction<false, false> {
+  if (!connection) {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error('DATABASE_URL is not set');
+    connection = neon(url);
+  }
+  return connection;
+}
+
+const sql = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+  db()(strings, ...values)) as NeonQueryFunction<false, false>;
 
 export async function initDb() {
   await sql`
@@ -50,6 +73,27 @@ export async function initDb() {
         WHERE table_name = 'guests' AND column_name = 'group_id'
       ) THEN
         ALTER TABLE guests ADD COLUMN group_id INTEGER REFERENCES guest_groups(id) ON DELETE SET NULL;
+      END IF;
+    END $$;
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS guest_tables (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      capacity INTEGER NOT NULL DEFAULT 10,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+
+  await sql`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'guests' AND column_name = 'table_id'
+      ) THEN
+        ALTER TABLE guests ADD COLUMN table_id INTEGER REFERENCES guest_tables(id) ON DELETE SET NULL;
       END IF;
     END $$;
   `;
@@ -143,4 +187,114 @@ export async function addGuestsToGroup(groupId: number, guestIds: number[]): Pro
 
 export async function removeGuestsFromGroup(guestIds: number[]): Promise<void> {
   await sql`UPDATE guests SET group_id = NULL WHERE id = ANY(${guestIds})`;
+}
+
+export async function getTables(): Promise<TableRow[]> {
+  const rows = await sql`SELECT * FROM guest_tables ORDER BY id`;
+  return rows as TableRow[];
+}
+
+export async function createTable(name: string): Promise<TableRow> {
+  const rows = await sql`
+    INSERT INTO guest_tables (name)
+    VALUES (${name})
+    RETURNING *
+  `;
+  return rows[0] as TableRow;
+}
+
+export async function updateTable(id: number, name: string): Promise<TableRow> {
+  const rows = await sql`
+    UPDATE guest_tables
+    SET name = ${name}
+    WHERE id = ${id}
+    RETURNING *
+  `;
+  return rows[0] as TableRow;
+}
+
+export async function deleteTable(id: number): Promise<void> {
+  await sql`DELETE FROM guest_tables WHERE id = ${id}`;
+}
+
+const MAX_SEAT_ATTEMPTS = 3;
+
+/** Postgres serialization failure: the transaction lost a read/write race. */
+function isSerializationFailure(error: unknown): boolean {
+  if ((error as { code?: string } | null)?.code === '40001') return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('could not serialize access');
+}
+
+/**
+ * Seats guests, refusing the whole batch if it would exceed the table's pax
+ * capacity. Capacity is summed in pax, so a 2-pax invitation takes two seats.
+ *
+ * The check lives inside the UPDATE, which stops a client with stale data from
+ * overfilling a table. That alone is not enough: under the default READ
+ * COMMITTED, two overlapping statements each see the pre-write occupancy and
+ * both pass, so 6 + 6 lands in a 10-seat table. Running it SERIALIZABLE makes
+ * Postgres detect that read/write dependency and abort one side, and the retry
+ * then re-checks against the committed total.
+ */
+export async function assignGuestsToTable(
+  tableId: number,
+  guestIds: number[]
+): Promise<SeatResult> {
+  const client = db();
+
+  const readState = async (): Promise<Omit<SeatResult, 'ok'>> => {
+    const [state] = await client`
+      SELECT
+        (SELECT capacity FROM guest_tables WHERE id = ${tableId}) AS capacity,
+        (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE table_id = ${tableId}) AS occupied,
+        (
+          SELECT COALESCE(SUM(pax), 0) FROM guests
+          WHERE id = ANY(${guestIds}) AND table_id IS DISTINCT FROM ${tableId}
+        ) AS incoming
+    `;
+    return {
+      capacity: Number(state?.capacity ?? 0),
+      occupied: Number(state?.occupied ?? 0),
+      incoming: Number(state?.incoming ?? 0),
+    };
+  };
+
+  if (guestIds.length === 0) return { ok: true, ...(await readState()) };
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const [seated] = await client.transaction(
+        [
+          client`
+            UPDATE guests
+            SET table_id = ${tableId}
+            WHERE id = ANY(${guestIds})
+              AND (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE table_id = ${tableId})
+                + (
+                  SELECT COALESCE(SUM(pax), 0) FROM guests
+                  WHERE id = ANY(${guestIds}) AND table_id IS DISTINCT FROM ${tableId}
+                )
+                <= (SELECT capacity FROM guest_tables WHERE id = ${tableId})
+            RETURNING id
+          `,
+        ],
+        { isolationLevel: 'Serializable' }
+      );
+
+      // Read after the write, so a refusal reports the totals that caused it.
+      return { ok: seated.length > 0, ...(await readState()) };
+    } catch (error) {
+      if (attempt >= MAX_SEAT_ATTEMPTS || !isSerializationFailure(error)) throw error;
+    }
+  }
+}
+
+export async function removeGuestsFromTable(guestIds: number[]): Promise<void> {
+  await sql`UPDATE guests SET table_id = NULL WHERE id = ANY(${guestIds})`;
+}
+
+/** Clears a table without deleting it. */
+export async function clearTable(tableId: number): Promise<void> {
+  await sql`UPDATE guests SET table_id = NULL WHERE table_id = ${tableId}`;
 }

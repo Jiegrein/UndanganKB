@@ -1,7 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Group, GroupWithMembers, Guest } from '@/lib/types';
+import type {
+  Group,
+  GroupWithMembers,
+  Guest,
+  SeatResult,
+  TableRow,
+  TableWithMembers,
+} from '@/lib/types';
+import { buildTables } from '@/lib/seating';
 
 const json = (body: unknown) => ({
   headers: { 'Content-Type': 'application/json' },
@@ -16,6 +24,7 @@ const json = (body: unknown) => ({
 export function useGuestList() {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [groupMeta, setGroupMeta] = useState<Group[]>([]);
+  const [tableMeta, setTableMeta] = useState<TableRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const groups = useMemo<GroupWithMembers[]>(
@@ -31,15 +40,26 @@ export function useGuestList() {
     [groupMeta, guests]
   );
 
+  const tables = useMemo<TableWithMembers[]>(() => buildTables(guests, tableMeta), [guests, tableMeta]);
+
   const totalPax = useMemo(() => guests.reduce((sum, g) => sum + g.pax, 0), [guests]);
 
   const load = useCallback(async () => {
-    const [guestsRes, groupsRes] = await Promise.all([fetch('/api/guests'), fetch('/api/groups')]);
-    const [guestsData, groupsData] = await Promise.all([guestsRes.json(), groupsRes.json()]);
+    // Guests first, on its own: every GET runs initDb, and concurrent
+    // CREATE TABLE / ADD COLUMN can collide while the schema is still being
+    // created. One request gets the migration done before the rest fan out.
+    const guestsData = await (await fetch('/api/guests')).json();
+
+    const [groupsRes, tablesRes] = await Promise.all([
+      fetch('/api/groups'),
+      fetch('/api/tables'),
+    ]);
+    const [groupsData, tablesData] = await Promise.all([groupsRes.json(), tablesRes.json()]);
+
     setGuests(guestsData);
     setGroupMeta(groupsData);
+    setTableMeta(tablesData);
     setIsLoading(false);
-    return (groupsData as Group[]).map(g => g.id);
   }, []);
 
   useEffect(() => {
@@ -128,12 +148,66 @@ export function useGuestList() {
     setGuests(prev => prev.map(g => (g.group_id === id ? { ...g, group_id: null } : g)));
   }, []);
 
+  const createTable = useCallback(async (name: string) => {
+    const res = await fetch('/api/tables', { method: 'POST', ...json({ name }) });
+    const table: TableRow = await res.json();
+    setTableMeta(prev => [...prev, table]);
+    return table;
+  }, []);
+
+  const renameTable = useCallback(async (id: number, name: string) => {
+    await fetch(`/api/tables/${id}`, { method: 'PUT', ...json({ name }) });
+    setTableMeta(prev => prev.map(t => (t.id === id ? { ...t, name } : t)));
+  }, []);
+
+  const deleteTable = useCallback(async (id: number) => {
+    await fetch(`/api/tables/${id}`, { method: 'DELETE' });
+    setTableMeta(prev => prev.filter(t => t.id !== id));
+    // ON DELETE SET NULL: the guests stay, they just lose their seat.
+    setGuests(prev => prev.map(g => (g.table_id === id ? { ...g, table_id: null } : g)));
+  }, []);
+
+  /**
+   * Capacity is enforced by the server, so the local state is only updated once
+   * the write is known to have landed.
+   */
+  const seatGuests = useCallback(async (tableId: number, guestIds: number[]) => {
+    const res = await fetch(`/api/tables/${tableId}/members`, {
+      method: 'POST',
+      ...json({ guestIds }),
+    });
+    const result: SeatResult = await res.json();
+
+    if (result.ok) {
+      setGuests(prev => prev.map(g => (guestIds.includes(g.id) ? { ...g, table_id: tableId } : g)));
+    }
+    return result;
+  }, []);
+
+  const unseatGuests = useCallback(async (guestIds: number[]) => {
+    // The members DELETE handler ignores its [id] segment when given guestIds.
+    await fetch('/api/tables/0/members', { method: 'DELETE', ...json({ guestIds }) });
+    setGuests(prev => prev.map(g => (guestIds.includes(g.id) ? { ...g, table_id: null } : g)));
+  }, []);
+
+  const clearTable = useCallback(async (tableId: number) => {
+    await fetch(`/api/tables/${tableId}/members`, { method: 'DELETE', ...json({}) });
+    setGuests(prev => prev.map(g => (g.table_id === tableId ? { ...g, table_id: null } : g)));
+  }, []);
+
   return {
     guests,
     groups,
+    tables,
     totalPax,
     isLoading,
     load,
+    createTable,
+    renameTable,
+    deleteTable,
+    seatGuests,
+    unseatGuests,
+    clearTable,
     addGuest,
     updateGuest,
     deleteGuest,
