@@ -11,6 +11,7 @@ interface GroupRowProps {
   onToggle: (id: number) => void;
   onOpenActions: (group: GroupWithMembers) => void;
   onOpenGuestActions: (guest: Guest) => void;
+  tableName: (guest: Guest) => string | undefined;
 }
 
 /**
@@ -23,6 +24,7 @@ export function GroupRow({
   onToggle,
   onOpenActions,
   onOpenGuestActions,
+  tableName,
 }: GroupRowProps) {
   return (
     <div>
@@ -56,6 +58,7 @@ export function GroupRow({
             key={member.id}
             guest={member}
             nested
+            tableName={tableName(member)}
             selectable={false}
             selected={false}
             onSelect={() => {}}

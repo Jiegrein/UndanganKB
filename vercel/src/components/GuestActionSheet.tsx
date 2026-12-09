@@ -7,7 +7,7 @@ import { useRetained } from '@/hooks/useRetained';
 import { BottomSheet } from './BottomSheet';
 import { GroupPicker } from './GroupPicker';
 import { TablePicker } from './TablePicker';
-import { MoveIcon, PencilIcon, TrashIcon } from './icons';
+import { MoveIcon, PencilIcon, TableIcon, TrashIcon } from './icons';
 import { ChipGroup, ConfirmAction, ErrorText, SheetAction, SheetButton, TextField } from './ui';
 
 interface GuestActionSheetProps {
@@ -131,7 +131,7 @@ export function GuestActionSheet({
             onClick={() => setView('move')}
           />
           <SheetAction
-            icon={<MoveIcon className="h-5 w-5" />}
+            icon={<TableIcon className="h-5 w-5" />}
             label={currentTable ? 'Pindah meja' : 'Dudukkan di meja'}
             hint={
               currentTable

@@ -213,6 +213,23 @@ export async function getTables(event: EventId): Promise<TableRow[]> {
   return rows as TableRow[];
 }
 
+/**
+ * Creates an event's booked tables (Meja 1..count) the first time the event is
+ * opened with none. The advisory lock serialises concurrent first loads, so
+ * two devices opening the app together cannot seed the tables twice.
+ */
+export async function ensureTables(event: EventId, count: number): Promise<void> {
+  const client = db();
+  await client.transaction([
+    client`SELECT pg_advisory_xact_lock(hashtext(${`guest_tables:${event}`}))`,
+    client`
+      INSERT INTO guest_tables (event, name)
+      SELECT ${event}, 'Meja ' || n FROM generate_series(1, ${count}::int) AS n
+      WHERE NOT EXISTS (SELECT 1 FROM guest_tables WHERE event = ${event})
+    `,
+  ]);
+}
+
 export async function createTable(event: EventId, name: string): Promise<TableRow> {
   const rows = await sql`
     INSERT INTO guest_tables (event, name)
@@ -289,6 +306,7 @@ export async function assignGuestsToTable(
             UPDATE guests
             SET table_id = ${tableId}
             WHERE id = ANY(${guestIds})
+              AND event = (SELECT event FROM guest_tables WHERE id = ${tableId})
               AND (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE table_id = ${tableId})
                 + (
                   SELECT COALESCE(SUM(pax), 0) FROM guests

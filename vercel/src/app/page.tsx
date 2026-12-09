@@ -4,7 +4,14 @@ import { useMemo, useState } from 'react';
 import type { GroupWithMembers, Guest, TableWithMembers } from '@/lib/types';
 import { DEFAULT_EVENT, isEventId, type EventId } from '@/lib/events';
 import { buildInviterTree, ungroupedGuests } from '@/lib/guestTree';
-import { filterTables, nextTableName, seatingProgress, unseatedGuests } from '@/lib/seating';
+import {
+  filterTables,
+  nextTableName,
+  seatCapacity,
+  seatingProgress,
+  unseatedTree,
+  type SeatTarget,
+} from '@/lib/seating';
 import { useCollapse } from '@/hooks/useCollapse';
 import { useGuestList } from '@/hooks/useGuestList';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -16,6 +23,7 @@ import { GroupActionSheet } from '@/components/GroupActionSheet';
 import { GuestActionSheet } from '@/components/GuestActionSheet';
 import { InviterSection } from '@/components/InviterSection';
 import { SeatGuestsSheet } from '@/components/SeatGuestsSheet';
+import { SeatPickerSheet } from '@/components/SeatPickerSheet';
 import { SelectionBar } from '@/components/SelectionBar';
 import { isTab, StickyHeader, type Tab } from '@/components/StickyHeader';
 import { TableActionSheet } from '@/components/TableActionSheet';
@@ -60,6 +68,7 @@ function EventGuestList({
   const [actionGroup, setActionGroup] = useState<GroupWithMembers | null>(null);
   const [actionTable, setActionTable] = useState<TableWithMembers | null>(null);
   const [seatingTable, setSeatingTable] = useState<TableWithMembers | null>(null);
+  const [seatTarget, setSeatTarget] = useState<SeatTarget | null>(null);
 
   const isSearching = searchQuery.trim().length > 0;
 
@@ -75,12 +84,21 @@ function EventGuestList({
 
   const progress = useMemo(() => seatingProgress(list.guests), [list.guests]);
 
-  const unseated = useMemo(() => {
-    const pool = unseatedGuests(list.guests);
-    if (!isSearching) return pool;
-    const needle = searchQuery.toLowerCase().trim();
-    return pool.filter(g => g.name.toLowerCase().includes(needle));
-  }, [list.guests, isSearching, searchQuery]);
+  const unseated = useMemo(
+    () => unseatedTree(list.guests, list.groups, searchQuery),
+    [list.guests, list.groups, searchQuery]
+  );
+
+  const maxFree = useMemo(
+    () => list.tables.reduce((max, t) => Math.max(max, t.remaining), 0),
+    [list.tables]
+  );
+
+  /** Table names for the badge on guest rows in the guest list. */
+  const tableNameOf = useMemo(() => {
+    const byId = new Map(list.tables.map(t => [t.id, t.name]));
+    return (guest: Guest) => (guest.table_id === null ? undefined : byId.get(guest.table_id));
+  }, [list.tables]);
 
   /** Group names for the "who invited this, from which group" line on seated rows. */
   const groupNameOf = useMemo(() => {
@@ -149,7 +167,6 @@ function EventGuestList({
         }}
         totalPax={list.totalPax}
         seatedPax={progress.seatedPax}
-        unseatedPax={progress.unseatedPax}
         guestCount={list.guests.length}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -187,6 +204,7 @@ function EventGuestList({
                 selectionMode={selectionMode}
                 selectedIds={selectedIds}
                 onSelect={toggleSelected}
+                tableName={tableNameOf}
               />
             ))}
           </div>
@@ -194,14 +212,17 @@ function EventGuestList({
       ) : (
         <TablesView
           tables={visibleTables}
+          capacity={seatCapacity(list.tables)}
+          progress={progress}
           unseated={unseated}
-          unseatedPax={progress.unseatedPax}
+          maxFree={maxFree}
           searchQuery={searchQuery}
           isCollapsed={id => tableCollapse.isCollapsed(id, isSearching)}
           onToggle={tableCollapse.toggle}
           onOpenTableActions={setActionTable}
           onSeatGuests={setSeatingTable}
           onOpenGuestActions={setActionGuest}
+          onPickSeat={setSeatTarget}
           groupName={groupNameOf}
           onCreateTable={addTable}
         />
@@ -256,6 +277,13 @@ function EventGuestList({
         onRename={list.renameTable}
         onClear={list.clearTable}
         onDelete={list.deleteTable}
+      />
+
+      <SeatPickerSheet
+        target={seatTarget}
+        tables={list.tables}
+        onSeat={list.seatGuests}
+        onClose={() => setSeatTarget(null)}
       />
 
       <SeatGuestsSheet

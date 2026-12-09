@@ -17,6 +17,7 @@ interface InviterSectionProps {
   selectionMode: boolean;
   selectedIds: Set<number>;
   onSelect: (id: number) => void;
+  tableName: (guest: Guest) => string | undefined;
 }
 
 /**
@@ -34,6 +35,7 @@ export function InviterSection({
   selectionMode,
   selectedIds,
   onSelect,
+  tableName,
 }: InviterSectionProps) {
   return (
     <section className="mb-2.5 overflow-hidden rounded-2xl bg-gray-800 md:mb-0">
@@ -66,6 +68,7 @@ export function InviterSection({
               onToggle={onToggleGroup}
               onOpenActions={onOpenGroupActions}
               onOpenGuestActions={onOpenGuestActions}
+              tableName={tableName}
             />
           ))}
 
@@ -84,6 +87,7 @@ export function InviterSection({
                   selected={selectedIds.has(guest.id)}
                   onSelect={onSelect}
                   onOpenActions={onOpenGuestActions}
+                  tableName={tableName(guest)}
                 />
               ))}
             </>

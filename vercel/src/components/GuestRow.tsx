@@ -7,6 +7,8 @@ interface GuestRowProps {
   guest: Guest;
   /** Extra left padding so members read as nested under their group. */
   nested?: boolean;
+  /** Name of the table this guest sits at, shown as a badge. */
+  tableName?: string;
   selectable: boolean;
   selected: boolean;
   onSelect: (id: number) => void;
@@ -20,6 +22,7 @@ interface GuestRowProps {
 export function GuestRow({
   guest,
   nested = false,
+  tableName,
   selectable,
   selected,
   onSelect,
@@ -48,6 +51,11 @@ export function GuestRow({
         </span>
       )}
       <span className="min-w-0 flex-1 truncate text-white">{guest.name}</span>
+      {tableName && (
+        <span className="max-w-[6rem] flex-shrink-0 truncate rounded-md bg-gray-700 px-1.5 py-0.5 text-xs font-medium text-gray-300">
+          {tableName}
+        </span>
+      )}
       <PaxMeta pax={guest.pax} />
     </button>
   );

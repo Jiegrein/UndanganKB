@@ -14,7 +14,6 @@ interface StickyHeaderProps {
   onTabChange: (tab: Tab) => void;
   totalPax: number;
   seatedPax: number;
-  unseatedPax: number;
   guestCount: number;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -42,7 +41,6 @@ export function StickyHeader({
   onTabChange,
   totalPax,
   seatedPax,
-  unseatedPax,
   guestCount,
   searchQuery,
   onSearchChange,
@@ -96,25 +94,19 @@ export function StickyHeader({
                 />
               </div>
 
-              {tab === 'guests'
-                ? canSelect && (
-                    <button
-                      type="button"
-                      onClick={onToggleSelectionMode}
-                      className={`min-h-11 flex-shrink-0 rounded-xl px-4 font-medium text-white transition-colors ${
-                        selectionMode
-                          ? 'bg-gray-600 hover:bg-gray-500 active:bg-gray-500'
-                          : 'bg-purple-600 hover:bg-purple-500 active:bg-purple-700'
-                      }`}
-                    >
-                      {selectionMode ? 'Batal' : 'Pilih'}
-                    </button>
-                  )
-                : unseatedPax > 0 && (
-                    <span className="flex min-h-11 flex-shrink-0 items-center rounded-xl bg-amber-900/40 px-3 text-sm font-medium tabular-nums text-amber-300">
-                      {unseatedPax} blm duduk
-                    </span>
-                  )}
+              {tab === 'guests' && canSelect && (
+                <button
+                  type="button"
+                  onClick={onToggleSelectionMode}
+                  className={`min-h-11 flex-shrink-0 rounded-xl px-4 font-medium text-white transition-colors ${
+                    selectionMode
+                      ? 'bg-gray-600 hover:bg-gray-500 active:bg-gray-500'
+                      : 'bg-purple-600 hover:bg-purple-500 active:bg-purple-700'
+                  }`}
+                >
+                  {selectionMode ? 'Batal' : 'Pilih'}
+                </button>
+              )}
             </>
           )}
           <button

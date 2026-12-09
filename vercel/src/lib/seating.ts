@@ -1,4 +1,5 @@
 import type { GroupWithMembers, Guest, TableRow, TableWithMembers } from './types';
+import { buildInviterTree, type InviterSectionModel } from './guestTree';
 
 export const sumPax = (guests: Guest[]) => guests.reduce((total, g) => total + g.pax, 0);
 
@@ -104,4 +105,49 @@ export function seatingProgress(guests: Guest[]): SeatingProgress {
     unseatedPax,
     unseatedCount: unseated.length,
   };
+}
+
+/** Total seats across an event's tables. */
+export const seatCapacity = (tables: TableRow[]) => tables.reduce((sum, t) => sum + t.capacity, 0);
+
+/** Whatever is being seated in one move: a single guest or a whole group. */
+export interface SeatTarget {
+  label: string;
+  guestIds: number[];
+  pax: number;
+  /** The table the target already sits at, or null when unseated. */
+  tableId: number | null;
+}
+
+export const guestTarget = (guest: Guest): SeatTarget => ({
+  label: guest.name,
+  guestIds: [guest.id],
+  pax: guest.pax,
+  tableId: guest.table_id,
+});
+
+/** Only the group's members passed in are seated, normally its unseated ones. */
+export const groupTarget = (group: GroupWithMembers): SeatTarget => ({
+  label: group.name,
+  guestIds: group.members.map(m => m.id),
+  pax: sumPax(group.members),
+  tableId: null,
+});
+
+/**
+ * The guest tree restricted to people without a table. Groups keep only their
+ * unseated members and disappear once all of them are seated.
+ */
+export function unseatedTree(
+  guests: Guest[],
+  groups: GroupWithMembers[],
+  searchQuery: string
+): InviterSectionModel[] {
+  const unseatedGroups = groups
+    .map(g => {
+      const members = unseatedGuests(g.members);
+      return { ...g, members, total_pax: sumPax(members) };
+    })
+    .filter(g => g.members.length > 0);
+  return buildInviterTree(unseatedGuests(guests), unseatedGroups, searchQuery);
 }
