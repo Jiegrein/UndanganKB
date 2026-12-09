@@ -1,10 +1,15 @@
 'use client';
 
+import { EVENTS, type EventId } from '@/lib/events';
 import { PlusIcon, SearchIcon } from './icons';
 
 export type Tab = 'guests' | 'tables';
 
+export const isTab = (value: unknown): value is Tab => value === 'guests' || value === 'tables';
+
 interface StickyHeaderProps {
+  event: EventId;
+  onEventChange: (event: EventId) => void;
   tab: Tab;
   onTabChange: (tab: Tab) => void;
   totalPax: number;
@@ -20,7 +25,7 @@ interface StickyHeaderProps {
   onAdd: () => void;
 }
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS: readonly { id: Tab; label: string }[] = [
   { id: 'guests', label: 'Tamu' },
   { id: 'tables', label: 'Meja' },
 ];
@@ -31,6 +36,8 @@ const TABS: { id: Tab; label: string }[] = [
  * the guest list, seating progress on the tables.
  */
 export function StickyHeader({
+  event,
+  onEventChange,
   tab,
   onTabChange,
   totalPax,
@@ -69,27 +76,9 @@ export function StickyHeader({
           </span>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Tampilan"
-          className="mb-2.5 flex gap-1 rounded-xl bg-gray-800 p-1 md:mb-0"
-        >
-          {TABS.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => onTabChange(item.id)}
-              className={`min-h-10 flex-1 rounded-lg px-4 text-sm font-semibold transition-colors md:min-h-9 md:flex-none ${
-                tab === item.id
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-gray-400 hover:bg-gray-700 hover:text-white active:bg-gray-700'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="mb-2.5 flex gap-2 md:mb-0">
+          <SegmentedControl label="Acara" options={EVENTS} value={event} onChange={onEventChange} />
+          <SegmentedControl label="Tampilan" options={TABS} value={tab} onChange={onTabChange} />
         </div>
 
         <div className="flex gap-2 md:w-full md:max-w-[32rem] md:justify-self-end">
@@ -139,5 +128,42 @@ export function StickyHeader({
         </div>
       </div>
     </header>
+  );
+}
+
+/** A small row of mutually exclusive tabs: the event switch and the view switch. */
+function SegmentedControl<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="tablist" aria-label={label} className="flex flex-1 gap-1 rounded-xl bg-gray-800 p-1 md:flex-none">
+      {options.map(option => {
+        const active = option.id === value;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(option.id)}
+            className={`min-h-10 flex-1 rounded-lg px-3 text-sm font-semibold transition-colors md:min-h-9 md:flex-none md:px-4 ${
+              active
+                ? 'bg-emerald-600 text-white'
+                : 'text-gray-400 hover:bg-gray-700 hover:text-white active:bg-gray-700'
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }

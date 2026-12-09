@@ -9,6 +9,7 @@ import type {
   TableRow,
   TableWithMembers,
 } from '@/lib/types';
+import type { EventId } from '@/lib/events';
 import { buildTables } from '@/lib/seating';
 
 const json = (body: unknown) => ({
@@ -20,8 +21,11 @@ const json = (body: unknown) => ({
  * Single source of truth for the guest list. Group membership lives only on
  * `guest.group_id`; a group's members and pax total are derived, so a mutation
  * never has to keep two copies of the same guest in sync.
+ *
+ * Scoped to one event: the page remounts this per event, so sangjit and
+ * wedding guests, groups and tables can never bleed into each other.
  */
-export function useGuestList() {
+export function useGuestList(event: EventId) {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [groupMeta, setGroupMeta] = useState<Group[]>([]);
   const [tableMeta, setTableMeta] = useState<TableRow[]>([]);
@@ -48,11 +52,11 @@ export function useGuestList() {
     // Guests first, on its own: every GET runs initDb, and concurrent
     // CREATE TABLE / ADD COLUMN can collide while the schema is still being
     // created. One request gets the migration done before the rest fan out.
-    const guestsData = await (await fetch('/api/guests')).json();
+    const guestsData = await (await fetch(`/api/guests?event=${event}`)).json();
 
     const [groupsRes, tablesRes] = await Promise.all([
-      fetch('/api/groups'),
-      fetch('/api/tables'),
+      fetch(`/api/groups?event=${event}`),
+      fetch(`/api/tables?event=${event}`),
     ]);
     const [groupsData, tablesData] = await Promise.all([groupsRes.json(), tablesRes.json()]);
 
@@ -60,7 +64,7 @@ export function useGuestList() {
     setGroupMeta(groupsData);
     setTableMeta(tablesData);
     setIsLoading(false);
-  }, []);
+  }, [event]);
 
   useEffect(() => {
     load();
@@ -70,14 +74,14 @@ export function useGuestList() {
     async (name: string, pax: number, invitedBy: string, groupId: number | null) => {
       const res = await fetch('/api/guests', {
         method: 'POST',
-        ...json({ name, pax, invitedBy, groupId }),
+        ...json({ event, name, pax, invitedBy, groupId }),
       });
       const guest: Guest = await res.json();
       // Prepend to match the newest-first order the API returns.
       setGuests(prev => [guest, ...prev]);
       return guest;
     },
-    []
+    [event]
   );
 
   const updateGuest = useCallback(
@@ -105,14 +109,14 @@ export function useGuestList() {
 
       const res = await fetch('/api/groups', {
         method: 'POST',
-        ...json({ name, invitedBy: inviters[0] ?? null, guestIds }),
+        ...json({ event, name, invitedBy: inviters[0] ?? null, guestIds }),
       });
       const group: GroupWithMembers = await res.json();
       setGroupMeta(prev => [...prev, group]);
       setGuests(prev => prev.map(g => (guestIds.includes(g.id) ? { ...g, group_id: group.id } : g)));
       return null;
     },
-    [guests]
+    [event, guests]
   );
 
   const addToGroup = useCallback(
@@ -148,12 +152,15 @@ export function useGuestList() {
     setGuests(prev => prev.map(g => (g.group_id === id ? { ...g, group_id: null } : g)));
   }, []);
 
-  const createTable = useCallback(async (name: string) => {
-    const res = await fetch('/api/tables', { method: 'POST', ...json({ name }) });
-    const table: TableRow = await res.json();
-    setTableMeta(prev => [...prev, table]);
-    return table;
-  }, []);
+  const createTable = useCallback(
+    async (name: string) => {
+      const res = await fetch('/api/tables', { method: 'POST', ...json({ event, name }) });
+      const table: TableRow = await res.json();
+      setTableMeta(prev => [...prev, table]);
+      return table;
+    },
+    [event]
+  );
 
   const renameTable = useCallback(async (id: number, name: string) => {
     await fetch(`/api/tables/${id}`, { method: 'PUT', ...json({ name }) });

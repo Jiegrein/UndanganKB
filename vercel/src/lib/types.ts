@@ -1,5 +1,8 @@
+import type { EventId } from './events';
+
 export interface Guest {
   id: number;
+  event: EventId;
   name: string;
   pax: number;
   invited_by: string;
@@ -9,6 +12,7 @@ export interface Guest {
 
 export interface Group {
   id: number;
+  event: EventId;
   name: string;
   invited_by: string | null;
   created_at?: string;
@@ -21,6 +25,7 @@ export interface GroupWithMembers extends Group {
 
 export interface TableRow {
   id: number;
+  event: EventId;
   name: string;
   /** Seats are counted in pax, not in invitations. */
   capacity: number;

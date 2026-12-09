@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import type { GroupWithMembers, Guest, TableWithMembers } from '@/lib/types';
+import { DEFAULT_EVENT, isEventId, type EventId } from '@/lib/events';
 import { buildInviterTree, ungroupedGuests } from '@/lib/guestTree';
 import { filterTables, nextTableName, seatingProgress, unseatedGuests } from '@/lib/seating';
 import { useCollapse } from '@/hooks/useCollapse';
 import { useGuestList } from '@/hooks/useGuestList';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { AddGuestSheet } from '@/components/AddGuestSheet';
 import { AssignGroupSheet } from '@/components/AssignGroupSheet';
 import { CreateGroupSheet } from '@/components/CreateGroupSheet';
@@ -15,17 +17,38 @@ import { GuestActionSheet } from '@/components/GuestActionSheet';
 import { InviterSection } from '@/components/InviterSection';
 import { SeatGuestsSheet } from '@/components/SeatGuestsSheet';
 import { SelectionBar } from '@/components/SelectionBar';
-import { StickyHeader, type Tab } from '@/components/StickyHeader';
+import { isTab, StickyHeader, type Tab } from '@/components/StickyHeader';
 import { TableActionSheet } from '@/components/TableActionSheet';
 import { TablesView } from '@/components/TablesView';
 
 export default function Home() {
-  const list = useGuestList();
+  // Both reopen where they were left on this device.
+  const [event, setEvent] = usePersistedState<EventId>('undangan:event', DEFAULT_EVENT, isEventId);
+  const [tab, setTab] = usePersistedState<Tab>('undangan:tab', 'guests', isTab);
+
+  // Keyed so switching events starts clean: search, selection, collapse state
+  // and open sheets all belong to one event's list.
+  return (
+    <EventGuestList key={event} event={event} onEventChange={setEvent} tab={tab} onTabChange={setTab} />
+  );
+}
+
+function EventGuestList({
+  event,
+  onEventChange,
+  tab,
+  onTabChange,
+}: {
+  event: EventId;
+  onEventChange: (event: EventId) => void;
+  tab: Tab;
+  onTabChange: (tab: Tab) => void;
+}) {
+  const list = useGuestList(event);
   const groupCollapse = useCollapse<number>(true); // groups start collapsed
   const inviterCollapse = useCollapse<string>(false); // inviter sections start open
   const tableCollapse = useCollapse<number>(false); // tables start open
 
-  const [tab, setTab] = useState<Tab>('guests');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -117,8 +140,13 @@ export default function Home() {
   return (
     <div className="mx-auto max-w-xl px-3 pb-28 md:max-w-none md:px-6">
       <StickyHeader
+        event={event}
+        onEventChange={onEventChange}
         tab={tab}
-        onTabChange={setTab}
+        onTabChange={next => {
+          exitSelection();
+          onTabChange(next);
+        }}
         totalPax={list.totalPax}
         seatedPax={progress.seatedPax}
         unseatedPax={progress.unseatedPax}

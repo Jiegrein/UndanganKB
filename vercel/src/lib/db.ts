@@ -9,6 +9,7 @@ export type {
   TableRow,
   TableWithMembers,
 } from './types';
+import type { EventId } from './events';
 
 let connection: NeonQueryFunction<false, false> | null = null;
 
@@ -97,18 +98,29 @@ export async function initDb() {
       END IF;
     END $$;
   `;
+  // Sangjit and wedding keep separate lists. The default backfills every
+  // existing row as 'wedding', which is the list that predates this column.
+  await sql`ALTER TABLE guest_groups ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
+  await sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
+  await sql`ALTER TABLE guest_tables ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
 }
 
-export async function getGuests() {
+export async function getGuests(event: EventId) {
   // Newest first, so a guest just added is at the top of their section.
-  const rows = await sql`SELECT * FROM guests ORDER BY id DESC`;
+  const rows = await sql`SELECT * FROM guests WHERE event = ${event} ORDER BY id DESC`;
   return rows;
 }
 
-export async function addGuest(name: string, pax: number, invitedBy: string, groupId?: number | null) {
+export async function addGuest(
+  event: EventId,
+  name: string,
+  pax: number,
+  invitedBy: string,
+  groupId?: number | null
+) {
   const rows = await sql`
-    INSERT INTO guests (name, pax, invited_by, group_id)
-    VALUES (${name}, ${pax}, ${invitedBy}, ${groupId ?? null})
+    INSERT INTO guests (event, name, pax, invited_by, group_id)
+    VALUES (${event}, ${name}, ${pax}, ${invitedBy}, ${groupId ?? null})
     RETURNING *
   `;
   return rows[0];
@@ -128,9 +140,11 @@ export async function deleteGuest(id: number) {
   await sql`DELETE FROM guests WHERE id = ${id}`;
 }
 
-export async function getGroups(): Promise<GroupWithMembers[]> {
-  const groups = await sql`SELECT * FROM guest_groups ORDER BY id`;
-  const guests = await sql`SELECT * FROM guests WHERE group_id IS NOT NULL ORDER BY id DESC`;
+export async function getGroups(event: EventId): Promise<GroupWithMembers[]> {
+  const groups = await sql`SELECT * FROM guest_groups WHERE event = ${event} ORDER BY id`;
+  const guests = await sql`
+    SELECT * FROM guests WHERE event = ${event} AND group_id IS NOT NULL ORDER BY id DESC
+  `;
 
   return groups.map(group => {
     const members = guests.filter(g => g.group_id === group.id);
@@ -142,10 +156,15 @@ export async function getGroups(): Promise<GroupWithMembers[]> {
   });
 }
 
-export async function createGroup(name: string, invitedBy: string | null, guestIds?: number[]): Promise<GroupWithMembers> {
+export async function createGroup(
+  event: EventId,
+  name: string,
+  invitedBy: string | null,
+  guestIds?: number[]
+): Promise<GroupWithMembers> {
   const rows = await sql`
-    INSERT INTO guest_groups (name, invited_by)
-    VALUES (${name}, ${invitedBy})
+    INSERT INTO guest_groups (event, name, invited_by)
+    VALUES (${event}, ${name}, ${invitedBy})
     RETURNING *
   `;
   const group = rows[0] as Group;
@@ -189,15 +208,15 @@ export async function removeGuestsFromGroup(guestIds: number[]): Promise<void> {
   await sql`UPDATE guests SET group_id = NULL WHERE id = ANY(${guestIds})`;
 }
 
-export async function getTables(): Promise<TableRow[]> {
-  const rows = await sql`SELECT * FROM guest_tables ORDER BY id`;
+export async function getTables(event: EventId): Promise<TableRow[]> {
+  const rows = await sql`SELECT * FROM guest_tables WHERE event = ${event} ORDER BY id`;
   return rows as TableRow[];
 }
 
-export async function createTable(name: string): Promise<TableRow> {
+export async function createTable(event: EventId, name: string): Promise<TableRow> {
   const rows = await sql`
-    INSERT INTO guest_tables (name)
-    VALUES (${name})
+    INSERT INTO guest_tables (event, name)
+    VALUES (${event}, ${name})
     RETURNING *
   `;
   return rows[0] as TableRow;
