@@ -223,6 +223,8 @@ function EventGuestList({
           onOpenTable={setSeatingTable}
           onOpenGuestActions={setActionGuest}
           onPickSeat={setSeatTarget}
+          onSeat={list.seatGuests}
+          onUnseat={list.unseatGuests}
           groupName={groupNameOf}
           onCreateTable={addTable}
         />

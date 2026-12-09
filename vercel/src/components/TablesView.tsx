@@ -1,9 +1,21 @@
 'use client';
 
-import { useState } from 'react';
-import type { Guest, TableWithMembers } from '@/lib/types';
+import { useEffect, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import type { Guest, SeatResult, TableWithMembers } from '@/lib/types';
 import type { InviterSectionModel } from '@/lib/guestTree';
 import type { SeatingProgress, SeatTarget } from '@/lib/seating';
+import type { SeatDropData } from './DraggableSeat';
 import { ChevronIcon } from './icons';
 import { TableSection } from './TableSection';
 import { UnseatedList } from './UnseatedList';
@@ -23,6 +35,8 @@ interface TablesViewProps {
   onOpenTable: (table: TableWithMembers) => void;
   onOpenGuestActions: (guest: Guest) => void;
   onPickSeat: (target: SeatTarget) => void;
+  onSeat: (tableId: number, guestIds: number[]) => Promise<SeatResult>;
+  onUnseat: (guestIds: number[]) => Promise<void>;
   groupName: (guest: Guest) => string | undefined;
   onCreateTable: () => void;
 }
@@ -32,10 +46,86 @@ interface TablesViewProps {
  * guest can sit at any table, and a group is only a shortcut for seating its
  * unseated members together.
  *
+ * Guests and groups can be dragged onto a table, between tables, or back onto
+ * the unseated list. Mouse drags start after a few pixels of movement; touch
+ * drags after a short hold, so scrolling a phone is never hijacked.
+ *
  * Phones: summary, the unseated list folded, then the tables.
  * Wide screens: the unseated list is a sticky sidebar beside a grid of tables.
  */
-export function TablesView({
+export function TablesView(props: TablesViewProps) {
+  const { onSeat, onUnseat } = props;
+  const [dragging, setDragging] = useState<SeatTarget | null>(null);
+  const [notice, setNotice] = useState('');
+
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
+  );
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const onDragStart = (event: DragStartEvent) => {
+    setNotice('');
+    setDragging((event.active.data.current as SeatTarget | undefined) ?? null);
+  };
+
+  const onDragEnd = async (event: DragEndEvent) => {
+    setDragging(null);
+    const target = event.active.data.current as SeatTarget | undefined;
+    const drop = event.over?.data.current as SeatDropData | undefined;
+    if (!target || !drop) return;
+
+    if (drop.kind === 'unseated') {
+      if (target.tableId !== null) await onUnseat(target.guestIds);
+      return;
+    }
+    if (drop.tableId === target.tableId) return;
+
+    const result = await onSeat(drop.tableId, target.guestIds);
+    if (!result.ok) {
+      setNotice(
+        `${drop.name} tidak cukup kursi: terisi ${result.occupied}/${result.capacity}, perlu ${result.incoming}.`
+      );
+    }
+  };
+
+  return (
+    <DndContext
+      sensors={sensors}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setDragging(null)}
+    >
+      <SeatingBoard {...props} dragging={dragging} />
+
+      <DragOverlay dropAnimation={null}>
+        {dragging && (
+          <div className="inline-flex max-w-xs items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white shadow-2xl shadow-black/50">
+            <span className="truncate">{dragging.label}</span>
+            <span className="flex-shrink-0 tabular-nums text-emerald-100">{dragging.pax} pax</span>
+          </div>
+        )}
+      </DragOverlay>
+
+      {notice && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 bottom-24 z-50 mx-auto max-w-md rounded-xl bg-red-950/95 px-4 py-3 text-sm text-red-200 shadow-xl md:bottom-6"
+        >
+          {notice}
+        </div>
+      )}
+    </DndContext>
+  );
+}
+
+/** The board's contents; split out so its drop zones sit inside the DndContext. */
+function SeatingBoard({
   tables,
   capacity,
   progress,
@@ -50,11 +140,21 @@ export function TablesView({
   onPickSeat,
   groupName,
   onCreateTable,
-}: TablesViewProps) {
+  dragging,
+}: TablesViewProps & { dragging: SeatTarget | null }) {
   const [unseatedOpen, setUnseatedOpen] = useState(false);
   const isSearching = searchQuery.trim().length > 0;
   const showUnseated = unseatedOpen || isSearching;
   const shortfall = progress.totalPax - capacity;
+
+  const unseatedDrop: SeatDropData = { kind: 'unseated' };
+  const { setNodeRef: unseatedRef, isOver: overUnseated } = useDroppable({
+    id: 'unseated',
+    data: unseatedDrop,
+  });
+  // Only a seated guest can be dropped back onto the unseated list.
+  const unseatedHighlight =
+    dragging?.tableId != null ? (overUnseated ? 'ring-2 ring-amber-400' : 'ring-1 ring-gray-600') : '';
 
   if (tables.length === 0 && !isSearching) {
     return (
@@ -88,37 +188,40 @@ export function TablesView({
             Tamu {progress.totalPax} pax, kursi {capacity}: kurang {shortfall} kursi
           </span>
         )}
+        <span className="hidden text-gray-500 md:inline">Seret tamu ke meja untuk mendudukkan atau memindahkan.</span>
       </div>
 
       <div className="md:flex md:items-start md:gap-4">
-        {progress.unseatedCount > 0 && (
-          <aside className="mb-3 overflow-hidden rounded-2xl bg-gray-800 md:sticky md:top-[5.5rem] md:mb-0 md:max-h-[calc(100vh-6.5rem)] md:w-80 md:flex-shrink-0 md:overflow-y-auto lg:w-96">
-            <button
-              type="button"
-              onClick={() => setUnseatedOpen(open => !open)}
-              aria-expanded={showUnseated}
-              className="flex min-h-[52px] w-full items-center gap-2.5 px-3 text-left transition-colors hover:bg-gray-750 active:bg-gray-750 md:pointer-events-none"
-            >
-              <ChevronIcon
-                className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform md:hidden ${
-                  showUnseated ? 'rotate-90' : ''
-                }`}
-              />
-              <span className="min-w-0 flex-1 truncate font-semibold text-white">Belum punya meja</span>
-              <span className="flex-shrink-0 rounded-full bg-amber-900/40 px-2.5 py-1 text-sm font-medium tabular-nums text-amber-300">
-                {progress.unseatedPax} pax
-              </span>
-            </button>
-            <div className={`border-t border-gray-700/60 ${showUnseated ? '' : 'hidden md:block'}`}>
-              <UnseatedList
-                sections={unseated}
-                onPick={onPickSeat}
-                maxPax={maxFree}
-                forceExpanded={isSearching}
-              />
-            </div>
-          </aside>
-        )}
+        <aside
+          ref={unseatedRef}
+          className={`mb-3 overflow-hidden rounded-2xl bg-gray-800 transition md:sticky md:top-[5.5rem] md:mb-0 md:max-h-[calc(100vh-6.5rem)] md:w-80 md:flex-shrink-0 md:overflow-y-auto lg:w-96 ${unseatedHighlight}`}
+        >
+          <button
+            type="button"
+            onClick={() => setUnseatedOpen(open => !open)}
+            aria-expanded={showUnseated}
+            className="flex min-h-[52px] w-full items-center gap-2.5 px-3 text-left transition-colors hover:bg-gray-750 active:bg-gray-750 md:pointer-events-none"
+          >
+            <ChevronIcon
+              className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform md:hidden ${
+                showUnseated ? 'rotate-90' : ''
+              }`}
+            />
+            <span className="min-w-0 flex-1 truncate font-semibold text-white">Belum punya meja</span>
+            <span className="flex-shrink-0 rounded-full bg-amber-900/40 px-2.5 py-1 text-sm font-medium tabular-nums text-amber-300">
+              {progress.unseatedPax} pax
+            </span>
+          </button>
+          <div className={`border-t border-gray-700/60 ${showUnseated ? '' : 'hidden md:block'}`}>
+            <UnseatedList
+              sections={unseated}
+              onPick={onPickSeat}
+              maxPax={maxFree}
+              forceExpanded={isSearching}
+              draggable
+            />
+          </div>
+        </aside>
 
         <div className="min-w-0 md:flex-1">
           <div className="md:grid md:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] md:items-start md:gap-3">
@@ -132,6 +235,7 @@ export function TablesView({
                 onOpenTable={onOpenTable}
                 onOpenGuestActions={onOpenGuestActions}
                 groupName={groupName}
+                dragging={dragging}
               />
             ))}
           </div>

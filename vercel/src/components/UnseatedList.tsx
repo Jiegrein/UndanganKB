@@ -4,6 +4,7 @@ import type { Guest } from '@/lib/types';
 import type { InviterSectionModel } from '@/lib/guestTree';
 import { groupTarget, guestTarget, type SeatTarget } from '@/lib/seating';
 import { useCollapse } from '@/hooks/useCollapse';
+import { DraggableSeat, StaticSeat } from './DraggableSeat';
 import { ChevronIcon, PlusIcon } from './icons';
 import { PaxMeta } from './ui';
 
@@ -14,6 +15,8 @@ interface UnseatedListProps {
   maxPax?: number;
   /** Expand every group, e.g. while a search is active. */
   forceExpanded?: boolean;
+  /** Rows can be dragged onto tables; needs an enclosing drag board. */
+  draggable?: boolean;
 }
 
 /**
@@ -21,8 +24,15 @@ interface UnseatedListProps {
  * whole group in one tap; expanding it lets members be seated one by one,
  * which is the only way to place a group larger than a table.
  */
-export function UnseatedList({ sections, onPick, maxPax, forceExpanded = false }: UnseatedListProps) {
+export function UnseatedList({
+  sections,
+  onPick,
+  maxPax,
+  forceExpanded = false,
+  draggable = false,
+}: UnseatedListProps) {
   const collapse = useCollapse<number>(true);
+  const Seat = draggable ? DraggableSeat : StaticSeat;
   const fits = (pax: number) => maxPax === undefined || pax <= maxPax;
 
   if (sections.length === 0) {
@@ -45,7 +55,12 @@ export function UnseatedList({ sections, onPick, maxPax, forceExpanded = false }
             const target = groupTarget(group);
             return (
               <div key={group.id}>
-                <div className="flex min-h-[48px] items-center border-t border-gray-700/60">
+                <Seat
+                  id={`group-${group.id}`}
+                  target={target}
+                  disabled={!fits(target.pax)}
+                  className="flex min-h-[48px] items-center border-t border-gray-700/60"
+                >
                   <button
                     type="button"
                     onClick={() => collapse.toggle(group.id)}
@@ -71,17 +86,21 @@ export function UnseatedList({ sections, onPick, maxPax, forceExpanded = false }
                     <PlusIcon className="h-3.5 w-3.5" />
                     Semua
                   </button>
-                </div>
+                </Seat>
                 {!collapsed &&
                   group.members.map(member => (
-                    <PickRow key={member.id} guest={member} nested fits={fits(member.pax)} onPick={onPick} />
+                    <Seat key={member.id} id={`guest-${member.id}`} target={guestTarget(member)} disabled={!fits(member.pax)}>
+                      <PickRow guest={member} nested fits={fits(member.pax)} onPick={onPick} />
+                    </Seat>
                   ))}
               </div>
             );
           })}
 
           {section.ungrouped.map(guest => (
-            <PickRow key={guest.id} guest={guest} fits={fits(guest.pax)} onPick={onPick} />
+            <Seat key={guest.id} id={`guest-${guest.id}`} target={guestTarget(guest)} disabled={!fits(guest.pax)}>
+              <PickRow guest={guest} fits={fits(guest.pax)} onPick={onPick} />
+            </Seat>
           ))}
         </div>
       ))}

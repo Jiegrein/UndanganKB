@@ -1,6 +1,9 @@
 'use client';
 
+import { useDroppable } from '@dnd-kit/core';
 import type { Guest, TableWithMembers } from '@/lib/types';
+import { guestTarget, type SeatTarget } from '@/lib/seating';
+import { DraggableSeat, type SeatDropData } from './DraggableSeat';
 import { SeatedGuestRow } from './SeatedGuestRow';
 import { ChevronIcon, MoreIcon, PlusIcon } from './icons';
 
@@ -12,6 +15,8 @@ interface TableSectionProps {
   onOpenTable: (table: TableWithMembers) => void;
   onOpenGuestActions: (guest: Guest) => void;
   groupName: (guest: Guest) => string | undefined;
+  /** What is being dragged right now, to colour this table as a drop target. */
+  dragging: SeatTarget | null;
 }
 
 /** Occupancy reads as pax/capacity, and turns red only if it somehow exceeds. */
@@ -42,9 +47,27 @@ export function TableSection({
   onOpenTable,
   onOpenGuestActions,
   groupName,
+  dragging,
 }: TableSectionProps) {
+  const dropData: SeatDropData = { kind: 'table', tableId: table.id, name: table.name };
+  const { setNodeRef, isOver } = useDroppable({ id: `table-${table.id}`, data: dropData });
+
+  const fits = dragging !== null && (dragging.tableId === table.id || table.remaining >= dragging.pax);
+  const dropRing = !dragging
+    ? ''
+    : isOver
+      ? fits
+        ? 'ring-2 ring-emerald-500'
+        : 'ring-2 ring-red-500'
+      : fits
+        ? 'ring-1 ring-gray-600'
+        : 'opacity-60';
+
   return (
-    <section className="mb-2.5 overflow-hidden rounded-2xl bg-gray-800 md:mb-0">
+    <section
+      ref={setNodeRef}
+      className={`mb-2.5 overflow-hidden rounded-2xl bg-gray-800 transition md:mb-0 ${dropRing}`}
+    >
       <div className="flex min-h-[56px] items-center">
         <button
           type="button"
@@ -80,12 +103,13 @@ export function TableSection({
             </p>
           ) : (
             table.members.map(member => (
-              <SeatedGuestRow
-                key={member.id}
-                guest={member}
-                groupName={groupName(member)}
-                onOpenActions={onOpenGuestActions}
-              />
+              <DraggableSeat key={member.id} id={`guest-${member.id}`} target={guestTarget(member)}>
+                <SeatedGuestRow
+                  guest={member}
+                  groupName={groupName(member)}
+                  onOpenActions={onOpenGuestActions}
+                />
+              </DraggableSeat>
             ))
           )}
 
