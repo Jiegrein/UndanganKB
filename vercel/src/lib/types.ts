@@ -47,3 +47,9 @@ export interface SeatResult {
   occupied: number;
   incoming: number;
 }
+
+/** An inviter's pax cap for one event; 0 means no cap. */
+export interface InviterLimit {
+  name: string;
+  max_pax: number;
+}

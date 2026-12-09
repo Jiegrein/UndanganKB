@@ -5,6 +5,7 @@ import type {
   Group,
   GroupWithMembers,
   Guest,
+  InviterLimit,
   SeatResult,
   TableRow,
   TableWithMembers,
@@ -29,6 +30,8 @@ export function useGuestList(event: EventId) {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [groupMeta, setGroupMeta] = useState<Group[]>([]);
   const [tableMeta, setTableMeta] = useState<TableRow[]>([]);
+  /** Inviter name → pax cap for this event; a missing name or 0 means no cap. */
+  const [limits, setLimits] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
 
   const groups = useMemo<GroupWithMembers[]>(
@@ -48,21 +51,34 @@ export function useGuestList(event: EventId) {
 
   const totalPax = useMemo(() => guests.reduce((sum, g) => sum + g.pax, 0), [guests]);
 
+  /** Pax per inviter across the whole event, regardless of search. */
+  const paxByInviter = useMemo(() => {
+    const totals: Record<string, number> = {};
+    guests.forEach(g => (totals[g.invited_by] = (totals[g.invited_by] ?? 0) + g.pax));
+    return totals;
+  }, [guests]);
+
   const load = useCallback(async () => {
     // Guests first, on its own: every GET runs initDb, and concurrent
     // CREATE TABLE / ADD COLUMN can collide while the schema is still being
     // created. One request gets the migration done before the rest fan out.
     const guestsData = await (await fetch(`/api/guests?event=${event}`)).json();
 
-    const [groupsRes, tablesRes] = await Promise.all([
+    const [groupsRes, tablesRes, limitsRes] = await Promise.all([
       fetch(`/api/groups?event=${event}`),
       fetch(`/api/tables?event=${event}`),
+      fetch(`/api/inviter-limits?event=${event}`),
     ]);
-    const [groupsData, tablesData] = await Promise.all([groupsRes.json(), tablesRes.json()]);
+    const [groupsData, tablesData, limitsData] = await Promise.all([
+      groupsRes.json(),
+      tablesRes.json(),
+      limitsRes.json() as Promise<InviterLimit[]>,
+    ]);
 
     setGuests(guestsData);
     setGroupMeta(groupsData);
     setTableMeta(tablesData);
+    setLimits(Object.fromEntries(limitsData.map(l => [l.name, l.max_pax])));
     setIsLoading(false);
   }, [event]);
 
@@ -70,28 +86,41 @@ export function useGuestList(event: EventId) {
     load();
   }, [load]);
 
+  /** Returns the reason when refused (the inviter's pax limit), else null. */
   const addGuest = useCallback(
     async (name: string, pax: number, invitedBy: string, groupId: number | null) => {
       const res = await fetch('/api/guests', {
         method: 'POST',
         ...json({ event, name, pax, invitedBy, groupId }),
       });
-      const guest: Guest = await res.json();
+      const body = await res.json();
+      if (!res.ok) return (body.error as string) ?? 'Gagal menambah tamu.';
       // Prepend to match the newest-first order the API returns.
-      setGuests(prev => [guest, ...prev]);
-      return guest;
+      setGuests(prev => [body as Guest, ...prev]);
+      return null;
     },
     [event]
   );
 
+  /** Returns the reason when refused (the inviter's pax limit), else null. */
   const updateGuest = useCallback(
     async (id: number, name: string, pax: number, invitedBy: string) => {
-      await fetch(`/api/guests/${id}`, { method: 'PUT', ...json({ name, pax, invitedBy }) });
+      const res = await fetch(`/api/guests/${id}`, { method: 'PUT', ...json({ name, pax, invitedBy }) });
+      if (!res.ok) return ((await res.json()).error as string) ?? 'Gagal mengubah tamu.';
       setGuests(prev =>
         prev.map(g => (g.id === id ? { ...g, name, pax, invited_by: invitedBy } : g))
       );
+      return null;
     },
     []
+  );
+
+  const setInviterLimit = useCallback(
+    async (name: string, maxPax: number) => {
+      await fetch('/api/inviter-limits', { method: 'PUT', ...json({ event, name, maxPax }) });
+      setLimits(prev => ({ ...prev, [name]: maxPax }));
+    },
+    [event]
   );
 
   const deleteGuest = useCallback(async (id: number) => {
@@ -221,6 +250,9 @@ export function useGuestList(event: EventId) {
     groups,
     tables,
     totalPax,
+    paxByInviter,
+    limits,
+    setInviterLimit,
     isLoading,
     load,
     createTable,

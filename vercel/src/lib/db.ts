@@ -1,10 +1,11 @@
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
-import type { Group, GroupWithMembers, Guest, SeatResult, TableRow } from './types';
+import type { Group, GroupWithMembers, Guest, InviterLimit, SeatResult, TableRow } from './types';
 
 export type {
   Group,
   GroupWithMembers,
   Guest,
+  InviterLimit,
   SeatResult,
   TableRow,
   TableWithMembers,
@@ -52,7 +53,7 @@ export async function initDb() {
   `;
 
   await sql`
-    UPDATE guest_groups SET invited_by = 'Abed' WHERE invited_by IS NULL
+    UPDATE guest_groups SET invited_by = 'Kevin' WHERE invited_by IS NULL
   `;
 
   await sql`
@@ -107,6 +108,20 @@ export async function initDb() {
   // User-chosen display order of tables; ties (e.g. rows from before this
   // column) fall back to id, so the existing order is kept until rearranged.
   await sql`ALTER TABLE guest_tables ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`;
+
+  // Per-inviter pax cap; 0 (or no row) means no cap. Limits are per event, as
+  // each event is its own guest list. Older databases have this table keyed by
+  // name alone: its rows become the wedding limits, the list they were set for.
+  await sql`
+    CREATE TABLE IF NOT EXISTS inviter_limits (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      max_pax INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+  await sql`ALTER TABLE inviter_limits ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
+  await sql`ALTER TABLE inviter_limits DROP CONSTRAINT IF EXISTS inviter_limits_name_key`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS inviter_limits_event_name ON inviter_limits (event, name)`;
 }
 
 export async function getGuests(event: EventId) {
@@ -115,29 +130,128 @@ export async function getGuests(event: EventId) {
   return rows;
 }
 
+/**
+ * Adds a guest unless it would take their inviter past the event's pax limit;
+ * returns null when refused. The check sits inside the INSERT and runs
+ * SERIALIZABLE for the same reason as `assignGuestsToTable`: two devices
+ * adding at once must not both slip under the cap.
+ */
 export async function addGuest(
   event: EventId,
   name: string,
   pax: number,
   invitedBy: string,
   groupId?: number | null
-) {
-  const rows = await sql`
-    INSERT INTO guests (event, name, pax, invited_by, group_id)
-    VALUES (${event}, ${name}, ${pax}, ${invitedBy}, ${groupId ?? null})
-    RETURNING *
-  `;
-  return rows[0];
+): Promise<Guest | null> {
+  const client = db();
+  const [rows] = await withSerializableRetry(() =>
+    client.transaction(
+      [
+        client`
+          INSERT INTO guests (event, name, pax, invited_by, group_id)
+          SELECT ${event}::varchar, ${name}::varchar, ${pax}::int, ${invitedBy}::varchar, ${groupId ?? null}::int
+          WHERE COALESCE(
+              (SELECT max_pax FROM inviter_limits WHERE event = ${event} AND name = ${invitedBy}),
+              0
+            ) = 0
+            OR (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE event = ${event} AND invited_by = ${invitedBy})
+              + ${pax}::int
+              <= (SELECT max_pax FROM inviter_limits WHERE event = ${event} AND name = ${invitedBy})
+          RETURNING *
+        `,
+      ],
+      { isolationLevel: 'Serializable' }
+    )
+  );
+  return (rows[0] as Guest | undefined) ?? null;
 }
 
-export async function updateGuest(id: number, name: string, pax: number, invitedBy: string) {
-  const rows = await sql`
-    UPDATE guests
-    SET name = ${name}, pax = ${pax}, invited_by = ${invitedBy}
-    WHERE id = ${id}
-    RETURNING *
+/**
+ * Saves a guest's edits; returns null when the inviter's pax limit refuses it
+ * (or the guest no longer exists). An edit that adds no pax to the inviter,
+ * such as a rename, always goes through, so an inviter left over a lowered
+ * limit can still be tidied up.
+ */
+export async function updateGuest(
+  id: number,
+  name: string,
+  pax: number,
+  invitedBy: string
+): Promise<Guest | null> {
+  const client = db();
+  const [rows] = await withSerializableRetry(() =>
+    client.transaction(
+      [
+        client`
+          UPDATE guests AS g
+          SET name = ${name}, pax = ${pax}::int, invited_by = ${invitedBy}
+          WHERE g.id = ${id}
+            AND (
+              (g.invited_by = ${invitedBy} AND ${pax}::int <= g.pax)
+              OR COALESCE(
+                (SELECT max_pax FROM inviter_limits l WHERE l.event = g.event AND l.name = ${invitedBy}),
+                0
+              ) = 0
+              OR (
+                SELECT COALESCE(SUM(o.pax), 0) FROM guests o
+                WHERE o.event = g.event AND o.invited_by = ${invitedBy} AND o.id <> g.id
+              ) + ${pax}::int
+                <= (SELECT max_pax FROM inviter_limits l WHERE l.event = g.event AND l.name = ${invitedBy})
+            )
+          RETURNING *
+        `,
+      ],
+      { isolationLevel: 'Serializable' }
+    )
+  );
+  return (rows[0] as Guest | undefined) ?? null;
+}
+
+export async function getGuest(id: number): Promise<Guest | null> {
+  const rows = await sql`SELECT * FROM guests WHERE id = ${id}`;
+  return (rows[0] as Guest | undefined) ?? null;
+}
+
+/**
+ * How many more pax `invitedBy` may bring to `event`, leaving out
+ * `exceptGuestId` (the guest being edited); null when the inviter has no cap.
+ * Only explains a refusal: the enforcing check is the one inside the write.
+ */
+export async function remainingPax(
+  event: EventId,
+  invitedBy: string,
+  exceptGuestId: number | null = null
+): Promise<number | null> {
+  const [row] = await sql`
+    SELECT
+      (SELECT max_pax FROM inviter_limits WHERE event = ${event} AND name = ${invitedBy}) AS max_pax,
+      (
+        SELECT COALESCE(SUM(pax), 0) FROM guests
+        WHERE event = ${event} AND invited_by = ${invitedBy} AND id IS DISTINCT FROM ${exceptGuestId}::int
+      ) AS used
   `;
-  return rows[0];
+  const max = Number(row?.max_pax ?? 0);
+  return max > 0 ? Math.max(0, max - Number(row?.used ?? 0)) : null;
+}
+
+export async function getInviterLimits(event: EventId): Promise<InviterLimit[]> {
+  const rows = await sql`SELECT name, max_pax FROM inviter_limits WHERE event = ${event} ORDER BY name`;
+  return rows as InviterLimit[];
+}
+
+/** Sets an inviter's cap for one event; 0 removes it. */
+export async function setInviterLimit(
+  event: EventId,
+  name: string,
+  maxPax: number
+): Promise<InviterLimit> {
+  const rows = await sql`
+    INSERT INTO inviter_limits (event, name, max_pax)
+    VALUES (${event}, ${name}, ${maxPax})
+    ON CONFLICT (event, name) DO UPDATE SET max_pax = EXCLUDED.max_pax
+    RETURNING name, max_pax
+  `;
+  return rows[0] as InviterLimit;
 }
 
 export async function deleteGuest(id: number) {
@@ -274,13 +388,27 @@ export async function deleteTable(id: number): Promise<void> {
   await sql`DELETE FROM guest_tables WHERE id = ${id}`;
 }
 
-const MAX_SEAT_ATTEMPTS = 3;
+const MAX_WRITE_ATTEMPTS = 3;
 
 /** Postgres serialization failure: the transaction lost a read/write race. */
 function isSerializationFailure(error: unknown): boolean {
   if ((error as { code?: string } | null)?.code === '40001') return true;
   const message = error instanceof Error ? error.message : String(error);
   return message.includes('could not serialize access');
+}
+
+/**
+ * Runs a SERIALIZABLE write, retrying when Postgres aborts it for losing a
+ * race; the retry re-checks against what the other side committed.
+ */
+async function withSerializableRetry<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (attempt >= MAX_WRITE_ATTEMPTS || !isSerializationFailure(error)) throw error;
+    }
+  }
 }
 
 /**
@@ -319,33 +447,29 @@ export async function assignGuestsToTable(
 
   if (guestIds.length === 0) return { ok: true, ...(await readState()) };
 
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const [seated] = await client.transaction(
-        [
-          client`
-            UPDATE guests
-            SET table_id = ${tableId}
-            WHERE id = ANY(${guestIds})
-              AND event = (SELECT event FROM guest_tables WHERE id = ${tableId})
-              AND (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE table_id = ${tableId})
-                + (
-                  SELECT COALESCE(SUM(pax), 0) FROM guests
-                  WHERE id = ANY(${guestIds}) AND table_id IS DISTINCT FROM ${tableId}
-                )
-                <= (SELECT capacity FROM guest_tables WHERE id = ${tableId})
-            RETURNING id
-          `,
-        ],
-        { isolationLevel: 'Serializable' }
-      );
+  const [seated] = await withSerializableRetry(() =>
+    client.transaction(
+      [
+        client`
+          UPDATE guests
+          SET table_id = ${tableId}
+          WHERE id = ANY(${guestIds})
+            AND event = (SELECT event FROM guest_tables WHERE id = ${tableId})
+            AND (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE table_id = ${tableId})
+              + (
+                SELECT COALESCE(SUM(pax), 0) FROM guests
+                WHERE id = ANY(${guestIds}) AND table_id IS DISTINCT FROM ${tableId}
+              )
+              <= (SELECT capacity FROM guest_tables WHERE id = ${tableId})
+          RETURNING id
+        `,
+      ],
+      { isolationLevel: 'Serializable' }
+    )
+  );
 
-      // Read after the write, so a refusal reports the totals that caused it.
-      return { ok: seated.length > 0, ...(await readState()) };
-    } catch (error) {
-      if (attempt >= MAX_SEAT_ATTEMPTS || !isSerializationFailure(error)) throw error;
-    }
-  }
+  // Read after the write, so a refusal reports the totals that caused it.
+  return { ok: seated.length > 0, ...(await readState()) };
 }
 
 export async function removeGuestsFromTable(guestIds: number[]): Promise<void> {

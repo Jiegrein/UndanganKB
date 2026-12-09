@@ -175,3 +175,22 @@ export function PaxMeta({ count, pax }: { count?: number; pax: number }) {
     </span>
   );
 }
+
+/** The inviter's remaining pax quota, shown under the inviter chips; nothing when uncapped. */
+export function PaxQuota({
+  inviter,
+  remaining,
+  pax,
+}: {
+  inviter: string;
+  remaining: number | null;
+  pax: number;
+}) {
+  if (remaining === null) return null;
+  const fits = pax <= remaining;
+  return (
+    <p className={`text-xs ${fits ? 'text-gray-400' : 'text-amber-400'}`}>
+      Sisa kuota {inviter}: {remaining} pax{fits ? '' : ` — tamu ini ${pax} pax`}
+    </p>
+  );
+}

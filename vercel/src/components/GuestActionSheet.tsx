@@ -8,14 +8,17 @@ import { BottomSheet } from './BottomSheet';
 import { GroupPicker } from './GroupPicker';
 import { TablePicker } from './TablePicker';
 import { MoveIcon, PencilIcon, TableIcon, TrashIcon } from './icons';
-import { ChipGroup, ConfirmAction, ErrorText, SheetAction, SheetButton, TextField } from './ui';
+import { ChipGroup, ConfirmAction, ErrorText, PaxQuota, SheetAction, SheetButton, TextField } from './ui';
 
 interface GuestActionSheetProps {
   guest: Guest | null;
   groups: GroupWithMembers[];
   tables: TableWithMembers[];
   onClose: () => void;
-  onUpdate: (id: number, name: string, pax: number, invitedBy: string) => Promise<void>;
+  /** Resolves to the refusal reason (the inviter's pax limit), or null once saved. */
+  onUpdate: (id: number, name: string, pax: number, invitedBy: string) => Promise<string | null>;
+  /** Pax the inviter may still add, not counting `except`; null when uncapped. */
+  remainingPax: (inviter: string, except: Guest) => number | null;
   onDelete: (id: number) => Promise<void>;
   onAddToGroup: (groupId: number, guestIds: number[]) => Promise<string | null>;
   onRemoveFromGroup: (guestId: number) => Promise<void>;
@@ -37,6 +40,7 @@ export function GuestActionSheet({
   onRemoveFromGroup,
   onSeat,
   onUnseat,
+  remainingPax,
 }: GuestActionSheetProps) {
   const shown = useRetained(guest);
   const [view, setView] = useState<View>('menu');
@@ -60,6 +64,9 @@ export function GuestActionSheet({
   const currentTable = tables.find(t => t.id === shown.table_id);
   const eligibleGroups = groups.filter(g => g.invited_by === shown.invited_by);
   const inviterChanged = invitedBy !== shown.invited_by;
+  const finalPax = pax === '' || pax < 1 ? 1 : pax;
+  // Mirrors the server: an edit that adds no pax to the inviter is never refused.
+  const addsPax = inviterChanged || finalPax > shown.pax;
 
   const moveToTable = async (tableId: number | null) => {
     setError('');
@@ -84,7 +91,11 @@ export function GuestActionSheet({
       setError('Nama tamu belum diisi.');
       return;
     }
-    await onUpdate(shown.id, name.trim(), pax === '' || pax < 1 ? 1 : pax, invitedBy);
+    const refused = await onUpdate(shown.id, name.trim(), finalPax, invitedBy);
+    if (refused) {
+      setError(refused);
+      return;
+    }
     // A group holds one inviter only, so a changed inviter has to leave the group.
     if (inviterChanged && shown.group_id !== null) {
       await onRemoveFromGroup(shown.id);
@@ -188,6 +199,8 @@ export function GuestActionSheet({
             onChange={setInvitedBy}
             options={INVITED_BY_OPTIONS.map(opt => ({ value: opt, label: opt }))}
           />
+
+          <PaxQuota inviter={invitedBy} remaining={addsPax ? remainingPax(invitedBy, shown) : null} pax={finalPax} />
 
           {inviterChanged && currentGroup && (
             <p className="text-xs text-amber-400">

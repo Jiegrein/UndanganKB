@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { GroupWithMembers, Guest, TableWithMembers } from '@/lib/types';
 import { DEFAULT_EVENT, isEventId, type EventId } from '@/lib/events';
 import { buildInviterTree, ungroupedGuests } from '@/lib/guestTree';
+import { remainingFor } from '@/lib/limits';
 import {
   filterTables,
   nextTableName,
@@ -21,6 +22,7 @@ import { CreateGroupSheet } from '@/components/CreateGroupSheet';
 import { Fab } from '@/components/Fab';
 import { GroupActionSheet } from '@/components/GroupActionSheet';
 import { GuestActionSheet } from '@/components/GuestActionSheet';
+import { InviterLimitSheet } from '@/components/InviterLimitSheet';
 import { InviterSection } from '@/components/InviterSection';
 import { SeatPickerSheet } from '@/components/SeatPickerSheet';
 import { SelectionBar } from '@/components/SelectionBar';
@@ -69,6 +71,10 @@ function EventGuestList({
   const [actionTable, setActionTable] = useState<TableWithMembers | null>(null);
   const [seatingTable, setSeatingTable] = useState<TableWithMembers | null>(null);
   const [seatTarget, setSeatTarget] = useState<SeatTarget | null>(null);
+  const [limitInviter, setLimitInviter] = useState<string | null>(null);
+
+  const remainingPax = (inviter: string, except?: Guest) =>
+    remainingFor(list.limits, list.paxByInviter, inviter, except);
 
   const isSearching = searchQuery.trim().length > 0;
 
@@ -205,6 +211,9 @@ function EventGuestList({
                 selectedIds={selectedIds}
                 onSelect={toggleSelected}
                 tableName={tableNameOf}
+                usedPax={list.paxByInviter[section.inviter] ?? 0}
+                limit={list.limits[section.inviter] ?? 0}
+                onEditLimit={setLimitInviter}
               />
             ))}
           </div>
@@ -252,6 +261,7 @@ function EventGuestList({
         onClose={() => setAddOpen(false)}
         groups={list.groups}
         onAdd={list.addGuest}
+        remainingPax={remainingPax}
       />
 
       <GuestActionSheet
@@ -265,6 +275,15 @@ function EventGuestList({
         onRemoveFromGroup={list.removeFromGroup}
         onSeat={list.seatGuests}
         onUnseat={list.unseatGuests}
+        remainingPax={remainingPax}
+      />
+
+      <InviterLimitSheet
+        inviter={limitInviter}
+        used={limitInviter ? list.paxByInviter[limitInviter] ?? 0 : 0}
+        limit={limitInviter ? list.limits[limitInviter] ?? 0 : 0}
+        onSave={list.setInviterLimit}
+        onClose={() => setLimitInviter(null)}
       />
 
       <GroupActionSheet

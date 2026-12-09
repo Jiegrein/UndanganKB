@@ -5,13 +5,16 @@ import type { GroupWithMembers } from '@/lib/types';
 import { INVITED_BY_OPTIONS } from '@/lib/guestTree';
 import { BottomSheet } from './BottomSheet';
 import { GroupPicker } from './GroupPicker';
-import { ChipGroup, ErrorText, SheetButton, TextField } from './ui';
+import { ChipGroup, ErrorText, PaxQuota, SheetButton, TextField } from './ui';
 
 interface AddGuestSheetProps {
   open: boolean;
   onClose: () => void;
   groups: GroupWithMembers[];
-  onAdd: (name: string, pax: number, invitedBy: string, groupId: number | null) => Promise<unknown>;
+  /** Resolves to the refusal reason (the inviter's pax limit), or null once added. */
+  onAdd: (name: string, pax: number, invitedBy: string, groupId: number | null) => Promise<string | null>;
+  /** Pax the inviter may still add; null when uncapped. */
+  remainingPax: (inviter: string) => number | null;
 }
 
 /**
@@ -19,7 +22,7 @@ interface AddGuestSheetProps {
  * page. Picking the inviter narrows the group list, so a guest can be filed
  * into the right group at creation time instead of add → select → group.
  */
-export function AddGuestSheet({ open, onClose, groups, onAdd }: AddGuestSheetProps) {
+export function AddGuestSheet({ open, onClose, groups, onAdd, remainingPax }: AddGuestSheetProps) {
   const [name, setName] = useState('');
   const [pax, setPax] = useState<number | ''>('');
   const [invitedBy, setInvitedBy] = useState(INVITED_BY_OPTIONS[0]);
@@ -47,6 +50,8 @@ export function AddGuestSheet({ open, onClose, groups, onAdd }: AddGuestSheetPro
     );
   };
 
+  const finalPax = pax === '' || pax < 1 ? 1 : pax;
+
   const submit = async (keepOpen: boolean) => {
     if (!name.trim()) {
       setError('Nama tamu belum diisi.');
@@ -54,8 +59,12 @@ export function AddGuestSheet({ open, onClose, groups, onAdd }: AddGuestSheetPro
     }
     setSaving(true);
     setError('');
-    await onAdd(name.trim(), pax === '' || pax < 1 ? 1 : pax, invitedBy, groupId);
+    const refused = await onAdd(name.trim(), finalPax, invitedBy, groupId);
     setSaving(false);
+    if (refused) {
+      setError(refused);
+      return;
+    }
 
     if (keepOpen) {
       setName('');
@@ -113,6 +122,8 @@ export function AddGuestSheet({ open, onClose, groups, onAdd }: AddGuestSheetPro
           onChange={changeInviter}
           options={INVITED_BY_OPTIONS.map(opt => ({ value: opt, label: opt }))}
         />
+
+        <PaxQuota inviter={invitedBy} remaining={remainingPax(invitedBy)} pax={finalPax} />
 
         <GroupPicker
           groups={availableGroups}
