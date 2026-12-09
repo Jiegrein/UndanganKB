@@ -29,6 +29,8 @@ export interface TableRow {
   name: string;
   /** Seats are counted in pax, not in invitations. */
   capacity: number;
+  /** Display order chosen by dragging; ties fall back to id. */
+  sort_order: number;
   created_at?: string;
 }
 

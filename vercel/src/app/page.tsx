@@ -225,6 +225,7 @@ function EventGuestList({
           onPickSeat={setSeatTarget}
           onSeat={list.seatGuests}
           onUnseat={list.unseatGuests}
+          onReorderTables={list.reorderTables}
           groupName={groupNameOf}
           onCreateTable={addTable}
         />

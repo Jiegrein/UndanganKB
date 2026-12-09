@@ -162,6 +162,20 @@ export function useGuestList(event: EventId) {
     [event]
   );
 
+  /** Optimistic: the grid settles where it was dropped, then the order is saved. */
+  const reorderTables = useCallback(
+    async (ids: number[]) => {
+      setTableMeta(prev => {
+        const byId = new Map(prev.map(t => [t.id, t]));
+        const moved = ids.map(id => byId.get(id)).filter((t): t is TableRow => t !== undefined);
+        const rest = prev.filter(t => !ids.includes(t.id));
+        return [...moved, ...rest].map((t, i) => ({ ...t, sort_order: i + 1 }));
+      });
+      await fetch('/api/tables/order', { method: 'PUT', ...json({ event, ids }) });
+    },
+    [event]
+  );
+
   const renameTable = useCallback(async (id: number, name: string) => {
     await fetch(`/api/tables/${id}`, { method: 'PUT', ...json({ name }) });
     setTableMeta(prev => prev.map(t => (t.id === id ? { ...t, name } : t)));
@@ -210,6 +224,7 @@ export function useGuestList(event: EventId) {
     isLoading,
     load,
     createTable,
+    reorderTables,
     renameTable,
     deleteTable,
     seatGuests,

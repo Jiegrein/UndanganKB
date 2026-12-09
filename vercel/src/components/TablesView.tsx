@@ -2,16 +2,21 @@
 
 import { useEffect, useState } from 'react';
 import {
+  closestCenter,
   DndContext,
   DragOverlay,
   MouseSensor,
+  pointerWithin,
+  rectIntersection,
   TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
+import { arrayMove, rectSortingStrategy, SortableContext } from '@dnd-kit/sortable';
 import type { Guest, SeatResult, TableWithMembers } from '@/lib/types';
 import type { InviterSectionModel } from '@/lib/guestTree';
 import type { SeatingProgress, SeatTarget } from '@/lib/seating';
@@ -37,6 +42,8 @@ interface TablesViewProps {
   onPickSeat: (target: SeatTarget) => void;
   onSeat: (tableId: number, guestIds: number[]) => Promise<SeatResult>;
   onUnseat: (guestIds: number[]) => Promise<void>;
+  /** Saves a new table order: every table id, top to bottom. */
+  onReorderTables: (ids: number[]) => void;
   groupName: (guest: Guest) => string | undefined;
   onCreateTable: () => void;
 }
@@ -47,15 +54,36 @@ interface TablesViewProps {
  * unseated members together.
  *
  * Guests and groups can be dragged onto a table, between tables, or back onto
- * the unseated list. Mouse drags start after a few pixels of movement; touch
+ * the unseated list. Tables themselves can be reordered by their grip. Mouse drags start after a few pixels of movement; touch
  * drags after a short hold, so scrolling a phone is never hijacked.
  *
  * Phones: summary, the unseated list folded, then the tables.
  * Wide screens: the unseated list is a sticky sidebar beside a grid of tables.
  */
+/** Drag data is either a guest/group being seated, or a table being reordered. */
+const isTableDrag = (data: unknown): data is Extract<SeatDropData, { kind: 'table' }> =>
+  (data as SeatDropData | undefined)?.kind === 'table';
+
+/**
+ * A dragged table only competes with other tables, by nearest centre, which
+ * suits reordering a grid. A dragged guest lands on whatever is under the
+ * pointer — a table or the unseated list.
+ */
+const collisionDetection: CollisionDetection = args => {
+  if (isTableDrag(args.active.data.current)) {
+    return closestCenter({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(c => isTableDrag(c.data.current)),
+    });
+  }
+  const hits = pointerWithin(args);
+  return hits.length > 0 ? hits : rectIntersection(args);
+};
+
 export function TablesView(props: TablesViewProps) {
-  const { onSeat, onUnseat } = props;
+  const { tables, onSeat, onUnseat, onReorderTables } = props;
   const [dragging, setDragging] = useState<SeatTarget | null>(null);
+  const [draggingTable, setDraggingTable] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
   const sensors = useSensors(
@@ -71,11 +99,28 @@ export function TablesView(props: TablesViewProps) {
 
   const onDragStart = (event: DragStartEvent) => {
     setNotice('');
-    setDragging((event.active.data.current as SeatTarget | undefined) ?? null);
+    const data = event.active.data.current;
+    if (isTableDrag(data)) {
+      setDraggingTable(data.name);
+      return;
+    }
+    setDragging((data as SeatTarget | undefined) ?? null);
   };
 
   const onDragEnd = async (event: DragEndEvent) => {
     setDragging(null);
+    setDraggingTable(null);
+
+    if (isTableDrag(event.active.data.current)) {
+      if (!event.over || event.over.id === event.active.id) return;
+      const ids = tables.map(t => `table-${t.id}`);
+      const from = ids.indexOf(String(event.active.id));
+      const to = ids.indexOf(String(event.over.id));
+      if (from < 0 || to < 0) return;
+      onReorderTables(arrayMove(tables, from, to).map(t => t.id));
+      return;
+    }
+
     const target = event.active.data.current as SeatTarget | undefined;
     const drop = event.over?.data.current as SeatDropData | undefined;
     if (!target || !drop) return;
@@ -97,13 +142,22 @@ export function TablesView(props: TablesViewProps) {
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={collisionDetection}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      onDragCancel={() => setDragging(null)}
+      onDragCancel={() => {
+        setDragging(null);
+        setDraggingTable(null);
+      }}
     >
       <SeatingBoard {...props} dragging={dragging} />
 
       <DragOverlay dropAnimation={null}>
+        {draggingTable && (
+          <div className="inline-flex items-center rounded-xl bg-gray-700 px-4 py-3 text-sm font-semibold text-white shadow-2xl shadow-black/50 ring-2 ring-emerald-500">
+            {draggingTable}
+          </div>
+        )}
         {dragging && (
           <div className="inline-flex max-w-xs items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white shadow-2xl shadow-black/50">
             <span className="truncate">{dragging.label}</span>
@@ -188,7 +242,9 @@ function SeatingBoard({
             Tamu {progress.totalPax} pax, kursi {capacity}: kurang {shortfall} kursi
           </span>
         )}
-        <span className="hidden text-gray-500 md:inline">Seret tamu ke meja untuk mendudukkan atau memindahkan.</span>
+        <span className="hidden text-gray-500 md:inline">
+          Seret tamu ke meja untuk mendudukkan atau memindahkan; seret ⠿ untuk mengurutkan meja.
+        </span>
       </div>
 
       <div className="md:flex md:items-start md:gap-4">
@@ -224,21 +280,24 @@ function SeatingBoard({
         </aside>
 
         <div className="min-w-0 md:flex-1">
-          <div className="md:grid md:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] md:items-start md:gap-3">
-            {tables.map(table => (
-              <TableSection
-                key={table.id}
-                table={table}
-                collapsed={isCollapsed(table.id)}
-                onToggle={onToggle}
-                onOpenActions={onOpenTableActions}
-                onOpenTable={onOpenTable}
-                onOpenGuestActions={onOpenGuestActions}
-                groupName={groupName}
-                dragging={dragging}
-              />
-            ))}
-          </div>
+          <SortableContext items={tables.map(t => `table-${t.id}`)} strategy={rectSortingStrategy}>
+            <div className="md:grid md:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] md:items-start md:gap-3">
+              {tables.map(table => (
+                <TableSection
+                  key={table.id}
+                  table={table}
+                  collapsed={isCollapsed(table.id)}
+                  onToggle={onToggle}
+                  onOpenActions={onOpenTableActions}
+                  onOpenTable={onOpenTable}
+                  onOpenGuestActions={onOpenGuestActions}
+                  groupName={groupName}
+                  dragging={dragging}
+                  sortable={!isSearching}
+                />
+              ))}
+            </div>
+          </SortableContext>
 
           {tables.length === 0 && isSearching && (
             <p className="py-8 text-center text-gray-500">

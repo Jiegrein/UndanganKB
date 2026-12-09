@@ -103,6 +103,10 @@ export async function initDb() {
   await sql`ALTER TABLE guest_groups ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
   await sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
   await sql`ALTER TABLE guest_tables ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
+
+  // User-chosen display order of tables; ties (e.g. rows from before this
+  // column) fall back to id, so the existing order is kept until rearranged.
+  await sql`ALTER TABLE guest_tables ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`;
 }
 
 export async function getGuests(event: EventId) {
@@ -209,7 +213,7 @@ export async function removeGuestsFromGroup(guestIds: number[]): Promise<void> {
 }
 
 export async function getTables(event: EventId): Promise<TableRow[]> {
-  const rows = await sql`SELECT * FROM guest_tables WHERE event = ${event} ORDER BY id`;
+  const rows = await sql`SELECT * FROM guest_tables WHERE event = ${event} ORDER BY sort_order, id`;
   return rows as TableRow[];
 }
 
@@ -223,8 +227,8 @@ export async function ensureTables(event: EventId, count: number): Promise<void>
   await client.transaction([
     client`SELECT pg_advisory_xact_lock(hashtext(${`guest_tables:${event}`}))`,
     client`
-      INSERT INTO guest_tables (event, name)
-      SELECT ${event}, 'Meja ' || n FROM generate_series(1, ${count}::int) AS n
+      INSERT INTO guest_tables (event, name, sort_order)
+      SELECT ${event}, 'Meja ' || n, n FROM generate_series(1, ${count}::int) AS n
       WHERE NOT EXISTS (SELECT 1 FROM guest_tables WHERE event = ${event})
     `,
   ]);
@@ -232,11 +236,28 @@ export async function ensureTables(event: EventId, count: number): Promise<void>
 
 export async function createTable(event: EventId, name: string): Promise<TableRow> {
   const rows = await sql`
-    INSERT INTO guest_tables (event, name)
-    VALUES (${event}, ${name})
+    INSERT INTO guest_tables (event, name, sort_order)
+    VALUES (
+      ${event},
+      ${name},
+      (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM guest_tables WHERE event = ${event})
+    )
     RETURNING *
   `;
   return rows[0] as TableRow;
+}
+
+/**
+ * Saves a new display order: each id's position in `ids` becomes its
+ * sort_order. Scoped to the event so ids from another event are ignored.
+ */
+export async function reorderTables(event: EventId, ids: number[]): Promise<void> {
+  await sql`
+    UPDATE guest_tables AS t
+    SET sort_order = v.position
+    FROM unnest(${ids}::int[]) WITH ORDINALITY AS v(id, position)
+    WHERE t.id = v.id AND t.event = ${event}
+  `;
 }
 
 export async function updateTable(id: number, name: string): Promise<TableRow> {
