@@ -20,7 +20,7 @@ interface TablesViewProps {
   isCollapsed: (id: number) => boolean;
   onToggle: (id: number) => void;
   onOpenTableActions: (table: TableWithMembers) => void;
-  onSeatGuests: (table: TableWithMembers) => void;
+  onOpenTable: (table: TableWithMembers) => void;
   onOpenGuestActions: (guest: Guest) => void;
   onPickSeat: (target: SeatTarget) => void;
   groupName: (guest: Guest) => string | undefined;
@@ -45,7 +45,7 @@ export function TablesView({
   isCollapsed,
   onToggle,
   onOpenTableActions,
-  onSeatGuests,
+  onOpenTable,
   onOpenGuestActions,
   onPickSeat,
   groupName,
@@ -129,7 +129,7 @@ export function TablesView({
                 collapsed={isCollapsed(table.id)}
                 onToggle={onToggle}
                 onOpenActions={onOpenTableActions}
-                onSeatGuests={onSeatGuests}
+                onOpenTable={onOpenTable}
                 onOpenGuestActions={onOpenGuestActions}
                 groupName={groupName}
               />

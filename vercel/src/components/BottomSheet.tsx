@@ -9,6 +9,8 @@ interface BottomSheetProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  /** `wide` gives desktop room for two columns; phones are full width either way. */
+  size?: 'default' | 'wide';
   children: React.ReactNode;
 }
 
@@ -19,7 +21,14 @@ interface BottomSheetProps {
  * On wider screens the same panel becomes a centred dialog, since a sheet
  * stretched across a desktop monitor is a long reach for the pointer.
  */
-export function BottomSheet({ open, onClose, title, subtitle, children }: BottomSheetProps) {
+export function BottomSheet({
+  open,
+  onClose,
+  title,
+  subtitle,
+  size = 'default',
+  children,
+}: BottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
 
@@ -61,7 +70,9 @@ export function BottomSheet({ open, onClose, title, subtitle, children }: Bottom
         }`}
       />
       <div
-        className={`relative max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-gray-800 shadow-2xl transition duration-200 ease-out md:max-w-md md:rounded-2xl md:pb-4 ${
+        className={`relative max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-gray-800 shadow-2xl transition duration-200 ease-out md:rounded-2xl md:pb-4 ${
+          size === 'wide' ? 'md:max-w-4xl' : 'md:max-w-md'
+        } ${
           entered ? 'translate-y-0 md:opacity-100' : 'translate-y-full md:translate-y-4 md:opacity-0'
         }`}
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}

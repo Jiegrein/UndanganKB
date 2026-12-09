@@ -22,11 +22,11 @@ import { Fab } from '@/components/Fab';
 import { GroupActionSheet } from '@/components/GroupActionSheet';
 import { GuestActionSheet } from '@/components/GuestActionSheet';
 import { InviterSection } from '@/components/InviterSection';
-import { SeatGuestsSheet } from '@/components/SeatGuestsSheet';
 import { SeatPickerSheet } from '@/components/SeatPickerSheet';
 import { SelectionBar } from '@/components/SelectionBar';
 import { isTab, StickyHeader, type Tab } from '@/components/StickyHeader';
 import { TableActionSheet } from '@/components/TableActionSheet';
+import { TableSheet } from '@/components/TableSheet';
 import { TablesView } from '@/components/TablesView';
 
 export default function Home() {
@@ -220,7 +220,7 @@ function EventGuestList({
           isCollapsed={id => tableCollapse.isCollapsed(id, isSearching)}
           onToggle={tableCollapse.toggle}
           onOpenTableActions={setActionTable}
-          onSeatGuests={setSeatingTable}
+          onOpenTable={setSeatingTable}
           onOpenGuestActions={setActionGuest}
           onPickSeat={setSeatTarget}
           groupName={groupNameOf}
@@ -286,13 +286,17 @@ function EventGuestList({
         onClose={() => setSeatTarget(null)}
       />
 
-      <SeatGuestsSheet
+      <TableSheet
         table={liveSeatingTable}
-        guests={list.guests}
-        groups={list.groups}
-        onClose={() => setSeatingTable(null)}
+        unseatedFor={query => unseatedTree(list.guests, list.groups, query)}
         onSeat={list.seatGuests}
+        onUnseat={list.unseatGuests}
+        onMove={target => {
+          setSeatingTable(null);
+          setSeatTarget(target);
+        }}
         groupName={groupNameOf}
+        onClose={() => setSeatingTable(null)}
       />
 
       <CreateGroupSheet

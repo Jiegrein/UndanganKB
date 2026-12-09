@@ -44,49 +44,6 @@ export function filterTables(tables: TableWithMembers[], searchQuery: string): T
     .filter(table => table.members.length > 0 || table.name.toLowerCase().includes(query));
 }
 
-export interface SeatableGroup {
-  id: number;
-  name: string;
-  inviter: string | null;
-  /** Only members not already seated somewhere. */
-  members: Guest[];
-  pax: number;
-  fits: boolean;
-}
-
-/**
- * Groups offered as a one-tap shortcut when filling a table. Only unseated
- * members count, so a partly seated family can still have its remainder added.
- */
-export function seatableGroups(
-  groups: GroupWithMembers[],
-  remaining: number,
-  searchQuery = ''
-): SeatableGroup[] {
-  const query = searchQuery.toLowerCase().trim();
-
-  return groups
-    .map(group => {
-      const members = group.members.filter(m => m.table_id === null);
-      const pax = sumPax(members);
-      return {
-        id: group.id,
-        name: group.name,
-        inviter: group.invited_by,
-        members,
-        pax,
-        fits: pax > 0 && pax <= remaining,
-      };
-    })
-    .filter(group => group.members.length > 0)
-    .filter(
-      group =>
-        !query ||
-        group.name.toLowerCase().includes(query) ||
-        group.members.some(m => m.name.toLowerCase().includes(query))
-    );
-}
-
 export interface SeatingProgress {
   totalPax: number;
   seatedPax: number;

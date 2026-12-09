@@ -9,7 +9,7 @@ interface TableSectionProps {
   collapsed: boolean;
   onToggle: (id: number) => void;
   onOpenActions: (table: TableWithMembers) => void;
-  onSeatGuests: (table: TableWithMembers) => void;
+  onOpenTable: (table: TableWithMembers) => void;
   onOpenGuestActions: (guest: Guest) => void;
   groupName: (guest: Guest) => string | undefined;
 }
@@ -39,7 +39,7 @@ export function TableSection({
   collapsed,
   onToggle,
   onOpenActions,
-  onSeatGuests,
+  onOpenTable,
   onOpenGuestActions,
   groupName,
 }: TableSectionProps) {
@@ -91,14 +91,11 @@ export function TableSection({
 
           <button
             type="button"
-            onClick={() => onSeatGuests(table)}
-            disabled={table.remaining === 0}
-            className="flex min-h-11 w-full items-center gap-2 border-t border-gray-700/60 px-4 py-2.5 text-left text-sm font-medium text-emerald-400 transition-colors hover:bg-gray-700/40 active:bg-gray-700/60 disabled:text-gray-500 disabled:hover:bg-transparent"
+            onClick={() => onOpenTable(table)}
+            className="flex min-h-11 w-full items-center gap-2 border-t border-gray-700/60 px-4 py-2.5 text-left text-sm font-medium text-emerald-400 transition-colors hover:bg-gray-700/40 active:bg-gray-700/60"
           >
             <PlusIcon className="h-4 w-4 flex-shrink-0" />
-            {table.remaining === 0
-              ? 'Meja penuh'
-              : `Tambah tamu · sisa ${table.remaining} kursi`}
+            {table.remaining === 0 ? 'Atur meja · penuh' : `Tambah tamu · sisa ${table.remaining} kursi`}
           </button>
         </div>
       )}
