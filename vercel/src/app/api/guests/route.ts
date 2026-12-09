@@ -1,26 +1,26 @@
 import { NextResponse } from 'next/server';
-import { getGuests, addGuest, initDb, getInviterLimit, getTotalPaxByInviter } from '@/lib/db';
+import { getGuests, addGuest, initDb, remainingPax } from '@/lib/db';
+import { isEventId } from '@/lib/events';
+import { limitError } from '@/lib/limits';
 
-export async function GET() {
+const badEvent = () => NextResponse.json({ error: 'Unknown event' }, { status: 400 });
+
+export async function GET(request: Request) {
+  const event = new URL(request.url).searchParams.get('event');
+  if (!isEventId(event)) return badEvent();
   await initDb();
-  const guests = await getGuests();
+  const guests = await getGuests(event);
   return NextResponse.json(guests);
 }
 
 export async function POST(request: Request) {
-  const { name, pax, invitedBy } = await request.json();
+  const { event, name, pax, invitedBy, groupId } = await request.json();
+  if (!isEventId(event)) return badEvent();
 
-  const limit = await getInviterLimit(invitedBy);
-  if (limit && limit.max_pax > 0) {
-    const currentTotal = await getTotalPaxByInviter(invitedBy);
-    if (currentTotal + pax > limit.max_pax) {
-      return NextResponse.json(
-        { error: `Melebihi batas pax untuk ${invitedBy}. Sisa: ${limit.max_pax - currentTotal}, diminta: ${pax}` },
-        { status: 400 }
-      );
-    }
+  const guest = await addGuest(event, name, pax, invitedBy, groupId ?? null);
+  if (!guest) {
+    const remaining = await remainingPax(event, invitedBy);
+    return NextResponse.json({ error: limitError(invitedBy, remaining, pax) }, { status: 409 });
   }
-
-  const guest = await addGuest(name, pax, invitedBy);
   return NextResponse.json(guest);
 }

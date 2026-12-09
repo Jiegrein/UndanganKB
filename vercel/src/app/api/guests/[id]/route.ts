@@ -1,31 +1,20 @@
 import { NextResponse } from 'next/server';
-import { updateGuest, deleteGuest, getGuestById, getInviterLimit, getTotalPaxByInviter } from '@/lib/db';
+import { updateGuest, deleteGuest, getGuest, remainingPax } from '@/lib/db';
+import { limitError } from '@/lib/limits';
 
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
-  const { name, pax, invitedBy } = await request.json();
   const id = Number(params.id);
-
-  const currentGuest = await getGuestById(id);
-  if (!currentGuest) {
-    return NextResponse.json({ error: 'Tamu tidak ditemukan' }, { status: 404 });
-  }
-
-  const limit = await getInviterLimit(invitedBy);
-  if (limit && limit.max_pax > 0) {
-    const currentTotal = await getTotalPaxByInviter(invitedBy);
-    const existingPaxToSubtract = currentGuest.invited_by === invitedBy ? currentGuest.pax : 0;
-    const projectedTotal = currentTotal - existingPaxToSubtract + pax;
-    if (projectedTotal > limit.max_pax) {
-      const remaining = limit.max_pax - currentTotal + existingPaxToSubtract;
-      return NextResponse.json(
-        { error: `Melebihi batas pax untuk ${invitedBy}. Sisa: ${remaining}, diminta: ${pax}` },
-        { status: 400 }
-      );
-    }
-  }
+  const { name, pax, invitedBy } = await request.json();
 
   const guest = await updateGuest(id, name, pax, invitedBy);
-  return NextResponse.json(guest);
+  if (guest) return NextResponse.json(guest);
+
+  const existing = await getGuest(id);
+  if (!existing) {
+    return NextResponse.json({ error: 'Tamu tidak ditemukan' }, { status: 404 });
+  }
+  const remaining = await remainingPax(existing.event, invitedBy, id);
+  return NextResponse.json({ error: limitError(invitedBy, remaining, pax) }, { status: 409 });
 }
 
 export async function DELETE(_: Request, { params }: { params: { id: string } }) {
