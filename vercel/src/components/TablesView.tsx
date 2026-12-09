@@ -43,7 +43,7 @@ export function TablesView({
         <button
           type="button"
           onClick={onCreateTable}
-          className="mt-4 min-h-11 rounded-xl bg-emerald-600 px-5 font-medium text-white transition-colors active:bg-emerald-700"
+          className="mt-4 min-h-11 rounded-xl bg-emerald-600 px-5 font-medium text-white transition-colors hover:bg-emerald-500 active:bg-emerald-700"
         >
           Buat meja pertama
         </button>
@@ -53,18 +53,21 @@ export function TablesView({
 
   return (
     <>
-      {tables.map(table => (
-        <TableSection
-          key={table.id}
-          table={table}
-          collapsed={isCollapsed(table.id)}
-          onToggle={onToggle}
-          onOpenActions={onOpenTableActions}
-          onSeatGuests={onSeatGuests}
-          onOpenGuestActions={onOpenGuestActions}
-          groupName={groupName}
-        />
-      ))}
+      {/* Wide screens: tables tile across the page instead of one long column. */}
+      <div className="md:grid md:grid-cols-[repeat(auto-fill,minmax(280px,1fr))] md:items-start md:gap-3">
+        {tables.map(table => (
+          <TableSection
+            key={table.id}
+            table={table}
+            collapsed={isCollapsed(table.id)}
+            onToggle={onToggle}
+            onOpenActions={onOpenTableActions}
+            onSeatGuests={onSeatGuests}
+            onOpenGuestActions={onOpenGuestActions}
+            groupName={groupName}
+          />
+        ))}
+      </div>
 
       {tables.length === 0 && isSearching && (
         <p className="py-8 text-center text-gray-500">
@@ -73,7 +76,7 @@ export function TablesView({
       )}
 
       {unseated.length > 0 && (
-        <section className="mb-2.5 overflow-hidden rounded-2xl bg-gray-800">
+        <section className="mb-2.5 overflow-hidden rounded-2xl bg-gray-800 md:mt-3">
           <div className="flex min-h-[48px] items-center justify-between gap-3 bg-gray-850 px-4 py-2">
             <span className="text-xs font-medium uppercase tracking-wide text-gray-400">
               Belum punya meja

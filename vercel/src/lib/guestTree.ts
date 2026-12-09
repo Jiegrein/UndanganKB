@@ -1,6 +1,6 @@
 import type { Guest, GroupWithMembers } from './types';
 
-export const INVITED_BY_OPTIONS = ['Papa', 'Mama', 'Fanny', 'Abed', 'Mama Fanny'];
+export const INVITED_BY_OPTIONS = ['Papa', 'Mama', 'Abed', 'Fanny', 'Mama Fanny'];
 
 export interface InviterSectionModel {
   inviter: string;

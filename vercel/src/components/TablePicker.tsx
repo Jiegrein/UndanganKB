@@ -31,7 +31,7 @@ export function TablePicker({
           type="button"
           onClick={() => onChange(null)}
           className={`flex min-h-11 w-full items-center rounded-xl px-3.5 py-2.5 text-left transition-colors ${
-            value === null ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200 active:bg-gray-600'
+            value === null ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200 hover:bg-gray-600 active:bg-gray-600'
           }`}
         >
           <span className="min-w-0 flex-1 truncate font-medium">Tanpa meja</span>
@@ -47,7 +47,7 @@ export function TablePicker({
               onClick={() => onChange(table.id)}
               disabled={!fits}
               className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors disabled:opacity-40 ${
-                current ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200 active:bg-gray-600'
+                current ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200 hover:bg-gray-600 active:bg-gray-600'
               }`}
             >
               <span className="min-w-0 flex-1 truncate font-medium">{table.name}</span>

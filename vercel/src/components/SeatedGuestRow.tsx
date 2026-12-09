@@ -24,7 +24,7 @@ export function SeatedGuestRow({
     <button
       type="button"
       onClick={() => onOpenActions(guest)}
-      className={`flex w-full items-start gap-3 border-t border-gray-700/60 py-2.5 pr-3 text-left transition-colors active:bg-gray-700/60 ${
+      className={`flex w-full items-start gap-3 border-t border-gray-700/60 py-2.5 pr-3 text-left transition-colors hover:bg-gray-700/40 active:bg-gray-700/60 ${
         nested ? 'pl-8' : 'pl-4'
       }`}
     >

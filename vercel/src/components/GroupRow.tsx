@@ -31,7 +31,7 @@ export function GroupRow({
           type="button"
           onClick={() => onToggle(group.id)}
           aria-expanded={!collapsed}
-          className="flex min-h-[52px] min-w-0 flex-1 items-center gap-2 pl-4 pr-2 text-left transition-colors active:bg-gray-700/60"
+          className="flex min-h-[52px] min-w-0 flex-1 items-center gap-2 pl-4 pr-2 text-left transition-colors hover:bg-gray-700/40 active:bg-gray-700/60"
         >
           <ChevronIcon
             className={`h-4 w-4 flex-shrink-0 text-gray-500 transition-transform ${
@@ -45,7 +45,7 @@ export function GroupRow({
           type="button"
           onClick={() => onOpenActions(group)}
           aria-label={`Aksi untuk grup ${group.name}`}
-          className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors active:bg-gray-700"
+          className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-700 hover:text-white active:bg-gray-700"
         >
           <MoreIcon className="h-5 w-5" />
         </button>

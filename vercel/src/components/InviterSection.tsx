@@ -36,12 +36,12 @@ export function InviterSection({
   onSelect,
 }: InviterSectionProps) {
   return (
-    <section className="mb-2.5 overflow-hidden rounded-2xl bg-gray-800">
+    <section className="mb-2.5 overflow-hidden rounded-2xl bg-gray-800 md:mb-0">
       <button
         type="button"
         onClick={() => onToggle(section.inviter)}
         aria-expanded={!collapsed}
-        className="flex min-h-[56px] w-full items-center gap-2.5 px-3 text-left transition-colors active:bg-gray-750"
+        className="flex min-h-[56px] w-full items-center gap-2.5 px-3 text-left transition-colors hover:bg-gray-750 active:bg-gray-750"
       >
         <ChevronIcon
           className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform ${

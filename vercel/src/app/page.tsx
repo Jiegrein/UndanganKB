@@ -115,7 +115,7 @@ export default function Home() {
   const showFab = !selectionMode && !list.isLoading;
 
   return (
-    <div className="mx-auto max-w-xl px-3 pb-28">
+    <div className="mx-auto max-w-xl px-3 pb-28 md:max-w-none md:px-6">
       <StickyHeader
         tab={tab}
         onTabChange={setTab}
@@ -128,6 +128,7 @@ export default function Home() {
         selectionMode={selectionMode}
         onToggleSelectionMode={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
         canSelect={selectableCount > 0}
+        onAdd={() => (tab === 'guests' ? setAddOpen(true) : addTable())}
       />
 
       {list.isLoading ? (
@@ -142,21 +143,25 @@ export default function Home() {
         sections.length === 0 ? (
           <p className="py-16 text-center text-gray-500">Tidak ada tamu bernama “{searchQuery}”.</p>
         ) : (
-          sections.map(section => (
-            <InviterSection
-              key={section.inviter}
-              section={section}
-              collapsed={inviterCollapse.isCollapsed(section.inviter, isSearching)}
-              onToggle={inviterCollapse.toggle}
-              isGroupCollapsed={id => groupCollapse.isCollapsed(id, isSearching)}
-              onToggleGroup={groupCollapse.toggle}
-              onOpenGroupActions={setActionGroup}
-              onOpenGuestActions={setActionGuest}
-              selectionMode={selectionMode}
-              selectedIds={selectedIds}
-              onSelect={toggleSelected}
-            />
-          ))
+          // Wide screens: one column per inviter, side by side, as many as fit
+          // at 300px+ each — five inviters sit in a single row on 1080p.
+          <div className="md:grid md:grid-cols-[repeat(auto-fit,minmax(300px,1fr))] md:items-start md:gap-3">
+            {sections.map(section => (
+              <InviterSection
+                key={section.inviter}
+                section={section}
+                collapsed={inviterCollapse.isCollapsed(section.inviter, isSearching)}
+                onToggle={inviterCollapse.toggle}
+                isGroupCollapsed={id => groupCollapse.isCollapsed(id, isSearching)}
+                onToggleGroup={groupCollapse.toggle}
+                onOpenGroupActions={setActionGroup}
+                onOpenGuestActions={setActionGuest}
+                selectionMode={selectionMode}
+                selectedIds={selectedIds}
+                onSelect={toggleSelected}
+              />
+            ))}
+          </div>
         )
       ) : (
         <TablesView

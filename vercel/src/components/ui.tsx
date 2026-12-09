@@ -8,10 +8,10 @@ const TAP = 'min-h-11';
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement>;
 
 const VARIANTS = {
-  primary: 'bg-emerald-600 active:bg-emerald-700 text-white',
-  secondary: 'bg-gray-700 active:bg-gray-600 text-white',
-  neutral: 'bg-gray-600 active:bg-gray-500 text-white',
-  danger: 'bg-red-600 active:bg-red-700 text-white',
+  primary: 'bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white',
+  secondary: 'bg-gray-700 hover:bg-gray-600 active:bg-gray-600 text-white',
+  neutral: 'bg-gray-600 hover:bg-gray-500 active:bg-gray-500 text-white',
+  danger: 'bg-red-600 hover:bg-red-500 active:bg-red-700 text-white',
 } as const;
 
 interface SheetButtonProps extends ButtonProps {
@@ -39,7 +39,7 @@ export function SheetAction({
   return (
     <button
       {...props}
-      className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors active:bg-gray-700 ${TAP}`}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-gray-700/60 active:bg-gray-700 ${TAP}`}
     >
       <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center ${text}`}>{icon}</span>
       <span className="min-w-0 flex-1">
@@ -93,7 +93,7 @@ export function ChipGroup<T extends string | number>({
               className={`${TAP} rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
                 selected
                   ? 'bg-emerald-600 text-white'
-                  : 'bg-gray-700 text-gray-300 active:bg-gray-600'
+                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600 active:bg-gray-600'
               }`}
             >
               {option.label}

@@ -29,7 +29,7 @@ export function GuestRow({
     <button
       type="button"
       onClick={() => (selectable ? onSelect(guest.id) : onOpenActions(guest))}
-      className={`flex min-h-[52px] w-full items-center gap-3 border-t border-gray-700/60 pr-3 text-left transition-colors active:bg-gray-700/60 ${
+      className={`flex min-h-[52px] w-full items-center gap-3 border-t border-gray-700/60 pr-3 text-left transition-colors hover:bg-gray-700/40 active:bg-gray-700/60 ${
         nested ? 'pl-11' : 'pl-4'
       } ${selected ? 'bg-emerald-950/40' : ''}`}
     >

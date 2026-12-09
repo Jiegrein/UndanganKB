@@ -133,7 +133,7 @@ export function SeatGuestsSheet({
                     onClick={() => selectGroup(group.members)}
                     disabled={!group.fits && !allIn}
                     className={`min-h-11 rounded-xl px-3 py-2 text-sm font-medium transition-colors disabled:opacity-40 ${
-                      allIn ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200 active:bg-gray-600'
+                      allIn ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200 hover:bg-gray-600 active:bg-gray-600'
                     }`}
                   >
                     {group.name}
@@ -166,7 +166,7 @@ export function SeatGuestsSheet({
                     key={guest.id}
                     type="button"
                     onClick={() => toggle(guest)}
-                    className={`flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors active:bg-gray-700 ${
+                    className={`flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors hover:bg-gray-700/60 active:bg-gray-700 ${
                       isSelected ? 'bg-emerald-950/40' : ''
                     }`}
                   >
