@@ -110,18 +110,31 @@ export async function initDb() {
   await sql`ALTER TABLE guest_tables ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`;
 
   // Per-inviter pax cap; 0 (or no row) means no cap. Limits are per event, as
-  // each event is its own guest list. Older databases have this table keyed by
-  // name alone: its rows become the wedding limits, the list they were set for.
+  // each event is its own guest list.
   await sql`
-    CREATE TABLE IF NOT EXISTS inviter_limits (
-      id SERIAL PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS inviter_pax_limits (
+      event VARCHAR(20) NOT NULL,
       name VARCHAR(100) NOT NULL,
-      max_pax INTEGER NOT NULL DEFAULT 0
+      max_pax INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (event, name)
     )
   `;
-  await sql`ALTER TABLE inviter_limits ADD COLUMN IF NOT EXISTS event VARCHAR(20) NOT NULL DEFAULT 'wedding'`;
-  await sql`ALTER TABLE inviter_limits DROP CONSTRAINT IF EXISTS inviter_limits_name_key`;
-  await sql`CREATE UNIQUE INDEX IF NOT EXISTS inviter_limits_event_name ON inviter_limits (event, name)`;
+
+  // Older databases keep limits in `inviter_limits`, one per name, set before
+  // there were events: they become the wedding limits, the list they were set
+  // for. That table is read, never altered, since the app version before this
+  // one still writes to it with ON CONFLICT (name). An inviter whose limit was
+  // already set here keeps it.
+  await sql`
+    DO $$
+    BEGIN
+      IF to_regclass('inviter_limits') IS NOT NULL THEN
+        INSERT INTO inviter_pax_limits (event, name, max_pax)
+        SELECT 'wedding', name, max_pax FROM inviter_limits WHERE max_pax > 0
+        ON CONFLICT (event, name) DO NOTHING;
+      END IF;
+    END $$;
+  `;
 }
 
 export async function getGuests(event: EventId) {
@@ -151,12 +164,12 @@ export async function addGuest(
           INSERT INTO guests (event, name, pax, invited_by, group_id)
           SELECT ${event}::varchar, ${name}::varchar, ${pax}::int, ${invitedBy}::varchar, ${groupId ?? null}::int
           WHERE COALESCE(
-              (SELECT max_pax FROM inviter_limits WHERE event = ${event} AND name = ${invitedBy}),
+              (SELECT max_pax FROM inviter_pax_limits WHERE event = ${event} AND name = ${invitedBy}),
               0
             ) = 0
             OR (SELECT COALESCE(SUM(pax), 0) FROM guests WHERE event = ${event} AND invited_by = ${invitedBy})
               + ${pax}::int
-              <= (SELECT max_pax FROM inviter_limits WHERE event = ${event} AND name = ${invitedBy})
+              <= (SELECT max_pax FROM inviter_pax_limits WHERE event = ${event} AND name = ${invitedBy})
           RETURNING *
         `,
       ],
@@ -189,14 +202,14 @@ export async function updateGuest(
             AND (
               (g.invited_by = ${invitedBy} AND ${pax}::int <= g.pax)
               OR COALESCE(
-                (SELECT max_pax FROM inviter_limits l WHERE l.event = g.event AND l.name = ${invitedBy}),
+                (SELECT max_pax FROM inviter_pax_limits l WHERE l.event = g.event AND l.name = ${invitedBy}),
                 0
               ) = 0
               OR (
                 SELECT COALESCE(SUM(o.pax), 0) FROM guests o
                 WHERE o.event = g.event AND o.invited_by = ${invitedBy} AND o.id <> g.id
               ) + ${pax}::int
-                <= (SELECT max_pax FROM inviter_limits l WHERE l.event = g.event AND l.name = ${invitedBy})
+                <= (SELECT max_pax FROM inviter_pax_limits l WHERE l.event = g.event AND l.name = ${invitedBy})
             )
           RETURNING *
         `,
@@ -224,7 +237,7 @@ export async function remainingPax(
 ): Promise<number | null> {
   const [row] = await sql`
     SELECT
-      (SELECT max_pax FROM inviter_limits WHERE event = ${event} AND name = ${invitedBy}) AS max_pax,
+      (SELECT max_pax FROM inviter_pax_limits WHERE event = ${event} AND name = ${invitedBy}) AS max_pax,
       (
         SELECT COALESCE(SUM(pax), 0) FROM guests
         WHERE event = ${event} AND invited_by = ${invitedBy} AND id IS DISTINCT FROM ${exceptGuestId}::int
@@ -235,7 +248,7 @@ export async function remainingPax(
 }
 
 export async function getInviterLimits(event: EventId): Promise<InviterLimit[]> {
-  const rows = await sql`SELECT name, max_pax FROM inviter_limits WHERE event = ${event} ORDER BY name`;
+  const rows = await sql`SELECT name, max_pax FROM inviter_pax_limits WHERE event = ${event} ORDER BY name`;
   return rows as InviterLimit[];
 }
 
@@ -246,7 +259,7 @@ export async function setInviterLimit(
   maxPax: number
 ): Promise<InviterLimit> {
   const rows = await sql`
-    INSERT INTO inviter_limits (event, name, max_pax)
+    INSERT INTO inviter_pax_limits (event, name, max_pax)
     VALUES (${event}, ${name}, ${maxPax})
     ON CONFLICT (event, name) DO UPDATE SET max_pax = EXCLUDED.max_pax
     RETURNING name, max_pax
